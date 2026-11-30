@@ -92,3 +92,8 @@ dialog::backdrop { background: #352f2966; }
   header nav button { padding-inline: 7px; font-size: .82rem; }
   .search label { font-size: .86rem; }
 }
+
+.history-list { display: grid; gap: 10px; overflow-wrap: anywhere; }
+.history-text { min-height: 12rem; line-height: 1.8; }
+#save-recovery { border-left: 3px solid #8e374b; padding-left: 8px; }
+#backup-reminder { margin-bottom: 8px; }
