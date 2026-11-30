@@ -58,9 +58,18 @@
  const button=(text,action)=>Object.assign(document.createElement('button'),{textContent:text,onclick:action});
  const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node};
  function empty(target,text){target.append(el('p',text,'empty'))}
- function card(title,summary,open,controls=[]){
+ const shortDate=new Intl.DateTimeFormat('ja-JP',{month:'2-digit',day:'2-digit'});
+ function card(title,summary,open,controls=[],updated){
   const box=el('article',undefined,'card');
-  const main=open?button('',open):el('div');main.className='item';main.append(el('strong',title),el('span',summary,'subtle'));box.append(main);
+  const main=open?button('',open):el('div');main.className='item';const label=el('strong',title);
+  label.title=title;
+  main.append(label,el('span',summary,'subtle row-detail'));
+  if(updated){
+   const time=el('time',shortDate.format(new Date(updated)),'row-date');
+   time.dateTime=updated;time.title='更新 '+fmt(updated);
+   main.append(time);
+  }
+  box.append(main);
   if(controls.length){const row=el('div',undefined,'row-buttons');row.append(...controls);box.append(row)}
   return box;
  }
@@ -71,11 +80,11 @@
   for(const work of [...db.works].filter(item=>!item.deleted).sort((a,b)=>b.updated.localeCompare(a.updated))){
    const drafts=model.liveDrafts(db,work.id);
    if(query&&!match(work.title)&&!drafts.some(d=>match(d.title)||match(d.body)))continue;
-   target.append(card(work.title||'無題の作品',drafts.length+'件 ／ '+total(work.id).toLocaleString('ja-JP')+'文字 ／ 更新 '+fmt(work.updated),()=>{workId=work.id;go('work-view')},[
+   target.append(card(work.title||'無題の作品',drafts.length+'件 ／ '+total(work.id).toLocaleString('ja-JP')+'文字',()=>{workId=work.id;go('work-view')},[
     button('ゴミ箱へ',()=>remove('works',work))
-   ]));
+   ],work.updated));
    if(query)for(const draft of drafts.filter(d=>match(d.title)||match(d.body))){
-    target.append(card('　'+(draft.title||'無題の原稿'),work.title+' ／ '+draft.kind,()=>{workId=work.id;draftId=draft.id;go('editor-view')}));
+    target.append(card('　'+(draft.title||'無題の原稿'),work.title+' ／ '+draft.kind,()=>{workId=work.id;draftId=draft.id;go('editor-view')},[],draft.updated));
    }
   }
   if(!target.children.length)empty(target,query?'一致する作品・原稿がありません。':'「新しい作品」から、原稿をまとめる場所を作れます。');
@@ -88,9 +97,9 @@
   records.forEach((draft,index)=>{
    const up=button('上へ',()=>reorder(index,-1)),down=button('下へ',()=>reorder(index,1));
    up.disabled=index===0;down.disabled=index===records.length-1;
-   target.append(card(draft.title||'無題の原稿',draft.kind+' ／ '+model.count(draft.body).toLocaleString('ja-JP')+'文字 ／ 更新 '+fmt(draft.updated),()=>{draftId=draft.id;go('editor-view')},[
+   target.append(card(draft.title||'無題の原稿',draft.kind+' ／ '+model.count(draft.body).toLocaleString('ja-JP')+'文字',()=>{draftId=draft.id;go('editor-view')},[
     up,down,button('ゴミ箱へ',()=>remove('drafts',draft))
-   ]));
+   ],draft.updated));
   });
   if(!records.length)empty(target,'章・短編・お題をここに追加できます。');
  }
@@ -211,6 +220,14 @@
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&!composing.size)sync()});
  window.addEventListener('pagehide',()=>{if(!composing.size)sync()});
  window.addEventListener('storage',event=>{if(event.key===key&&event.newValue!==savedRaw){blocked=true;notice('別の画面で保存が変わりました。必要ならこの画面のJSONを書き出し、開き直してください。')}});
+ for(const control of document.querySelectorAll('.manage-list')){
+  control.onclick=()=>{
+   const active=control.getAttribute('aria-pressed')!=='true';
+   control.setAttribute('aria-pressed',String(active));
+   control.textContent=active?'整理を閉じる':'整理';
+   $(control.getAttribute('aria-controls')).classList.toggle('managing',active);
+  };
+ }
  initialize();renderLibrary();
  const earliest=db.works.map(work=>Date.parse(work.created)).sort((a,b)=>a-b)[0];
  if(!blocked&&Date.now()-(db.lastBackup?Date.parse(db.lastBackup):earliest)>=604800000)notice('最後のバックアップから7日以上経っています。必要に応じてJSONを保存できます。');
