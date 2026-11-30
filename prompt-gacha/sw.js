@@ -1,7 +1,7 @@
 'use strict';
 const directory=new URL('./',self.registration.scope);
-const prefix='hirameki-box:'+directory.pathname+':',cacheName=prefix+'1';
-const addresses=['./','./index.html','./style.css','./data.js','./model.js','./app.js'].map(path=>new URL(path,directory).href);
+const prefix='hirameki-box:'+directory.pathname+':',cacheName=prefix+'2';
+const addresses=['./','./index.html','./style.css','./data.js','./lexicon.js','./structures.js','./templates.js','./engine.js','./ui.js'].map(path=>new URL(path,directory).href);
 self.addEventListener('install',event=>event.waitUntil(
  caches.open(cacheName).then(cache=>cache.addAll(addresses.map(url=>new Request(url,{cache:'reload'})))).then(()=>self.skipWaiting())
 ));
