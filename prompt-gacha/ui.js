@@ -24,8 +24,7 @@
   render();
  }
  function isFavorite(entry){
-  const sig=model.signature(entry.values);
-  return db.favorites.find(item=>item.mode===entry.mode&&model.signature(item.values)===sig);
+  return db.favorites.find(item=>model.identity(item)===model.identity(entry));
  }
  function toggleStar(entry){
   const old=isFavorite(entry);
@@ -35,21 +34,21 @@
   const value=model.draw(db,only);
   if(value.error){message(value.error);return}
   const current={id:id(),date:new Date().toISOString(),...value};
-  const same=db.current?.mode===current.mode&&model.signature(db.current.values)===model.signature(current.values);
-  if(same){message('変更できる候補が少ないため、同じ組み合わせになりました。');return}
   message('');save({...db,current,history:[current,...db.history].slice(0,200)});
  }
- function selectMode(mode,genre=db.genre){
-  if(db.mode===mode&&db.genre===genre)return;
+ function selectMode(mode,genre=db.genre,level=db.level){
+  if(db.mode===mode&&db.genre===genre&&db.level===level)return;
   message('');
-  save({...db,mode,genre,current:null,locks:[]});
+  save({...db,mode,genre,level,current:null,locks:[]});
  }
  function render(){
   $('novel').setAttribute('aria-pressed',String(db.mode==='novel'));
   $('illustration').setAttribute('aria-pressed',String(db.mode==='illustration'));
-  $('genre-wrap').hidden=db.mode!=='novel';$('genre').value=db.genre;
+  $('genre-wrap').hidden=db.mode!=='novel';$('genre').value=db.genre;$('intensity').value=model.levelOf(db);
   const mode=model.currentMode(db),fields=model.schema(mode),current=db.current?.mode===mode?db.current:null;
   $('output').textContent=model.text(current)||'「お題を引く」から始めましょう。';
+  $('structure-name').textContent=current?.structure&&current.structure!=='custom'?
+   (PromptStructures.story.find(s=>s.id===current.structure)?.label||PromptStructures.visual.find(v=>v[0]===current.structure)?.[1]||''):'';
   $('copy').disabled=!current;$('star').disabled=!current;
   const starred=!!current&&!!isFavorite(current);
   $('star').textContent=starred?'★ お気に入り':'☆ お気に入り';$('star').setAttribute('aria-pressed',String(starred));
@@ -61,7 +60,7 @@
     save({...db,locks});
    });
    lock.setAttribute('aria-label',field.label+'を'+(fixed?'固定解除':'固定'));
-   lock.setAttribute('aria-pressed',String(fixed));lock.disabled=!current;
+   lock.setAttribute('aria-pressed',String(fixed));lock.disabled=!current?.values[index];
    const redraw=button('引き直す',()=>roll(index));redraw.disabled=!current||fixed;redraw.setAttribute('aria-label',field.label+'を引き直す');
    const actions=el('div',undefined,'stack');actions.append(lock,redraw);
    card.append(el('h3',field.label),el('p',current?.values[index]?.text||'—'),actions);cards.append(card);
@@ -75,9 +74,9 @@
   if(!items.length){list.append(el('p','まだありません。','empty'));return}
   for(const item of items){
    const row=el('article',undefined,'card'),heading=el('div',undefined,'item');
-   heading.append(el('strong',model.text(item)),el('span',new Date(item.date).toLocaleString('ja-JP')+' ／ '+({novel:'小説',illustration:'イラスト',chaos:'カオス'}[item.mode]),'subtle'));
+   heading.append(el('strong',model.text(item)),el('span',new Date(item.date).toLocaleString('ja-JP')+' ／ '+({novel:'小説',illustration:'イラスト',chaos:'小説'}[item.mode])+(item.level?' ／ '+({normal:'ふつう',twist:'ひねりあり',chaos:'カオス'}[item.level]):item.mode==='chaos'?' ／ カオス':''),'subtle'));
    const star=button(isFavorite(item)?'★':'☆',()=>toggleStar(item));star.setAttribute('aria-label',isFavorite(item)?'お気に入りから外す':'お気に入りに保存');
-   row.append(heading,star,button('表示',()=>{save({...db,mode:item.mode==='illustration'?'illustration':'novel',genre:item.mode==='chaos'?'chaos':'all',current:item,locks:[]});window.scrollTo(0,0)}));
+   row.append(heading,star,button('表示',()=>{save({...db,mode:item.mode==='illustration'?'illustration':'novel',genre:item.genre||(item.mode==='chaos'?'chaos':'all'),level:item.level||(item.mode==='chaos'?'chaos':'normal'),current:item,locks:[]});window.scrollTo(0,0)}));
    list.append(row);
   }
  }
@@ -102,8 +101,8 @@
     const excluded=check.checked?[...db.excluded,entry.id]:db.excluded.filter(id=>id!==entry.id);
     if(!commit({...db,excluded}))noticeInPool('変更を保存できません。必要ならJSONを書き出してください。');
    };
-   label.append(check,el('span',entry.text+(entry.group?'（'+entry.group+'）':'')));item.append(label);
-   if(entry.id.startsWith('u-'))item.append(button('編集',()=>editWord(mode,field,entry)));
+   label.append(check,el('span',entry.text+(entry.group||entry.label?'（'+(entry.group||entry.label)+'）':'')));item.append(label);
+   if(entry.id.startsWith('u-'))item.append(button('編集',()=>editWord(entry.mode,field,entry)));
    list.append(item);
   }
   view.append(el('p','チェックした候補を抽選から除外します。'),row,el('p','','notice'),list);
@@ -152,7 +151,11 @@
   }catch(e){message('読み込めませんでした。'+e.message)}
  };
  $('novel').onclick=()=>selectMode('novel');$('illustration').onclick=()=>selectMode('illustration');
- $('genre').onchange=()=>selectMode('novel',$('genre').value);
+ $('genre').onchange=()=>{
+  const genre=$('genre').value;
+  selectMode('novel',genre,genre==='chaos'?'chaos':db.level==='chaos'?'normal':db.level);
+ };
+ $('intensity').onchange=()=>selectMode(db.mode,db.genre==='chaos'&&$('intensity').value!=='chaos'?'all':db.genre,$('intensity').value);
  $('roll').onclick=()=>roll();$('pool').onclick=openPool;
  $('star').onclick=()=>{if(db.current)toggleStar(db.current)};
  $('copy').onclick=async()=>{

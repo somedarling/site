@@ -1,0 +1,27 @@
+'use strict';
+const PromptTemplates={
+ role:[s=>`${s.person}が${s.place}で「${s.concept}」の扱いを審査される。審査役は、いつもこの人に判断を任せてきた相手だ。`,
+       s=>`${s.place}では、教わる側が先生を選び直す。選ばれた${s.person}が最初に教えてほしいのは「${s.concept}」だ。`],
+ cause:[s=>`${s.place}に「${s.concept}」の結末だけが届く。原因はまだなく、${s.person}がこれから辻褄を合わせる。`,
+        s=>`${s.person}に礼が届いた。まだ何もしていないのに、${s.place}では「${s.concept}」を解決したことになっている。`],
+ mistake:[s=>`${s.person}は${s.place}で「${s.concept}」の相談を受ける。相手は最後まで、この人が別人だと気づかない。`,
+          s=>`${s.place}から届いた「${s.concept}」の案内を、${s.person}だけが招待状だと思っている。`],
+ rule:[s=>`${s.place}では「${s.concept}」を口にするたび、役目を隣の人と交代する。例外を一つだけ申請できる${s.person}は迷っている。`,
+       s=>`${s.person}が${s.place}に着くと、掲示に「${s.concept}を決める前に、一度だけ全員が反対すること」と書いてあった。`],
+ work:[s=>`${s.person}に、${s.place}で「${s.concept}」の記録を一字も使わずに残す仕事が回ってきた。引き継ぎ相手はもう帰っている。`,
+       s=>`${s.place}の閉鎖までに「${s.concept}」を一つに決める。誰の意見も捨ててはいけないという条件で、${s.person}が引き受ける。`],
+ means:[s=>`「${s.concept}」を確かめたい${s.person}は、${s.place}でわざと反対の結論を発表する。最初に反論する人を探すためだ。`,
+        s=>`${s.place}で「${s.concept}」を守るはずの${s.person}には、正反対のことを広める係が割り当てられた。`],
+ values:[s=>`${s.place}で、${s.person}は「${s.concept}」を記録すべきだと譲らない。黙って見守るほうが大切だと言う人がいる。`,
+         s=>`${s.person}が「${s.concept}」の話を持ち出すと、${s.place}で仲のよかった二人が、同じ理由で正反対の選択をする。`],
+ absence:[s=>`${s.person}が${s.place}の目録を確かめる。「${s.concept}」の欄だけが空白で、誰もその欄に気づいていない。`,
+          s=>`${s.place}で行うはずだった「${s.concept}」の引き継ぎが消えた。覚えている${s.person}は、一人ずつ事情を聞き始める。`],
+ secret:[s=>`${s.place}で「${s.concept}」の秘密を知った${s.person}は、帰り際、もう一人の関係者と目が合う。`,
+         s=>`${s.person}と顔見知りには、${s.place}で「${s.concept}」という言葉を聞いても振り向かない、という取り決めがある。`],
+ reuse:[s=>`${s.person}は${s.item}を合図に使う。${s.place}で「${s.concept}」の話をしたい人だけが、その使い方に気づく。`,
+        s=>`${s.place}では${s.item}が順番札の代わりになる。「${s.concept}」の件で最後まで待った${s.person}が、その理由を知る。`],
+ order:[s=>`${s.place}では報告会が先で、実際の出来事は後だ。「${s.concept}」を担当する${s.person}だけが順序に気づく。`,
+        s=>`${s.person}が${s.place}で「${s.concept}」を確かめると、明日やるはずの確認に、もう済みの印が付いている。`],
+ mix:[s=>`${s.person}が${s.place}でいつもの点検をする。「${s.concept}」の項目だけ、点検される側から返事が来た。`,
+       s=>`${s.place}の落とし物置き場に「${s.concept}」が届いた。連絡を受けた${s.person}は、ひとまず普通の忘れ物と同じように扱う。`]
+};
