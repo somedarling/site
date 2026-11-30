@@ -3,49 +3,74 @@
  const $=id=>document.getElementById(id), model=NovelModel,key='somedarling:novel-editor:v1';
  const now=()=>new Date().toISOString(),fmt=value=>value?new Date(value).toLocaleString('ja-JP',{dateStyle:'medium',timeStyle:'short'}):'なし';
  const id=()=>crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint32Array(4)),v=>v.toString(16).padStart(8,'0')).join('');
- let db=model.empty(),savedRaw=null,blocked=false,dirty=false,timer,screen='library',workId=null,draftId=null,composing=new Set(),closeDialog=null,otherDraftChars=0;
+ let db=model.empty(),savedRaw=null,blocked=false,dirty=false,timer,deadline,screen='library',workId=null,draftId=null,composing=new Set(),closeDialog=null,otherDraftChars=0;
  const notice=message=>{$('notice').textContent=message};
  function initialize(){
   try{savedRaw=localStorage.getItem(key);if(savedRaw!==null)db=model.parse(savedRaw)}
   catch{blocked=true;notice('保存データを読み込めません。元のデータを保護するため書き込みを止めました。')}
  }
  function put(next){
-  if(blocked)return false;
-  try{
-   if(localStorage.getItem(key)!==savedRaw){blocked=true;throw Error('changed')}
-   const raw=JSON.stringify(next);localStorage.setItem(key,raw);savedRaw=raw;return true;
-  }catch{
-   notice(blocked?'別の画面で保存が変わりました。入力を退避するにはJSONを書き出してから、画面を開き直してください。':'ブラウザに保存できません。入力は画面にあります。JSONを書き出せます。');
-   return false;
-  }
+  if(blocked)throw Error('blocked');
+  if(localStorage.getItem(key)!==savedRaw){blocked=true;throw Error('changed')}
+  const raw=JSON.stringify(next);
+  localStorage.setItem(key,raw);
+  savedRaw=raw;
+ }
+ function saveError(){
+  notice(blocked?'保存データを保護するため書き込みを止めました。入力がある場合はJSONを書き出してから開き直してください。':'ブラウザに保存できません。空き容量を確認するか、JSONを書き出してください。');
  }
  function commit(next){
-  if(!put(next))return false;
+  try{put(next)}catch{saveError();return false}
   db=next;return true;
  }
  const currentWork=()=>db.works.find(item=>item.id===workId);
  const currentDraft=()=>db.drafts.find(item=>item.id===draftId);
  const total=work=>model.liveDrafts(db,work).reduce((sum,item)=>sum+model.count(item.body),0);
- function editSnapshot(){
-  const draft=currentDraft();
-  if(screen!=='editor-view'||!draft)return;
-  const title=$('draft-title').value,body=$('body-text').value,kind=$('draft-kind').value;
-  if(title===draft.title&&body===draft.body&&kind===draft.kind)return;
-  const updated=now();
-  db={...db,works:db.works.map(item=>item.id===workId?{...item,updated}:item),
-   drafts:db.drafts.map(item=>item.id===draftId?{...item,title,body,kind,updated}:item)};
-  dirty=true;
+ function saveStatus(label){
+  $('save-status').textContent=label;
+  $('save-recovery').hidden=label!=='保存失敗';
  }
- function sync(){
-  clearTimeout(timer);if(composing.size)return false;
-  editSnapshot();
-  if(!dirty)return true;
-  if(!put(db)){$('save-status').textContent='未保存';return false}
-  dirty=false;$('save-status').textContent='保存済み';return true;
+ function editorSnapshot(){
+  const draft=currentDraft();
+  if(screen!=='editor-view'||!draft)return db;
+  const state={title:$('draft-title').value,body:$('body-text').value,kind:$('draft-kind').value};
+  if(model.sameText(state,draft))return db;
+  const updated=now();
+  return {...db,works:db.works.map(item=>item.id===workId?{...item,updated}:item),
+   drafts:db.drafts.map(item=>item.id===draftId?{...item,...state,updated}:item)};
+ }
+ function sync(checkpoint=false){
+  clearTimeout(timer);clearTimeout(deadline);deadline=undefined;
+  if(composing.size)return false;
+  if(screen!=='editor-view')return true;
+  const snapshot=editorSnapshot(),previous=currentDraft();
+  const nextDraft=snapshot.drafts.find(d=>d.id===draftId);
+  let next=snapshot;
+  if(snapshot!==db&&previous.history.length===0&&previous.body){
+   next=model.checkpoint(next,draftId,previous,now());
+  }
+  const last=previous.history.at(-1);
+  if(checkpoint||(snapshot!==db&&(!last||Date.now()-Date.parse(last.savedAt)>=60000))){
+   next=model.checkpoint(next,draftId,nextDraft,now());
+  }
+  if(next===db){
+   if(!blocked){dirty=false;saveStatus('保存済み');return true}
+   saveStatus('保存失敗');return false;
+  }
+  saveStatus('保存中');
+  try{put(next);db=next}
+  catch{
+   try{
+    if(blocked||next===snapshot)throw Error('save failed');
+    if(snapshot!==db){put(snapshot);db=snapshot}
+    notice('本文は保存済みです。空き容量の不足などにより、新しい変更履歴は保存できませんでした。');
+   }catch{saveStatus('保存失敗');saveError();return false}
+  }
+  dirty=false;saveStatus('保存済み');return true;
  }
  function go(view){
   if(composing.size){notice('日本語入力を確定してから画面を切り替えてください。');return}
-  if(!sync()){notice('未保存の原稿があります。バックアップからJSONを書き出せます。');return}
+  if(!sync(true))return
   document.body.classList.remove('focus');
   $('focus').textContent='集中モード';$('focus').setAttribute('aria-pressed','false');
   screen=view;
@@ -107,7 +132,7 @@
   const draft=currentDraft();
   otherDraftChars=total(workId)-model.count(draft.body);
   $('draft-title').value=draft.title;$('draft-kind').value=draft.kind;$('body-text').value=draft.body;$('body-text').scrollTop=0;
-  $('save-status').textContent=blocked?'書き込み停止中':'保存済み';showCount();
+  saveStatus(blocked?'保存失敗':'保存済み');showCount();
  }
  function showCount(){
   const draft=currentDraft(),chars=model.count($('body-text').value);
@@ -115,8 +140,43 @@
   $('draft-dates').textContent='作成 '+fmt(draft.created)+' ／ 更新 '+fmt(draft.updated);
  }
  function schedule(){
-  showCount();$('save-status').textContent=composing.size?'日本語入力中':'保存中';
-  clearTimeout(timer);if(!composing.size)timer=setTimeout(()=>{sync();showCount()},350);
+  dirty=true;showCount();
+  if($('save-status').textContent!=='保存失敗')saveStatus('編集中');
+  clearTimeout(timer);
+  if(composing.size)return;
+  const save=()=>{sync();showCount()};
+  timer=setTimeout(save,400);
+  if(deadline===undefined)deadline=setTimeout(save,2000);
+ }
+ function showHistory(){
+  if(composing.size){notice('日本語入力を確定してから変更履歴を開いてください。');return}
+  if(!sync(true))return;
+  const draft=currentDraft(),content=el('div',undefined,'history-list');
+  if(!draft.history.length)content.append(el('p','保存された変更履歴はまだありません。'));
+  for(const version of [...draft.history].reverse()){
+   const label=new Date(version.savedAt).toLocaleString('ja-JP',{dateStyle:'medium',timeStyle:'medium'});
+   content.append(button(label,()=>{$('dialog').close();previewHistory(version)}));
+  }
+  dialog('変更履歴',content);
+ }
+ function previewHistory(version){
+  const content=el('div',undefined,'history-list');
+  const preview=el('textarea',undefined,'history-text');
+  preview.value=version.body;preview.readOnly=true;preview.setAttribute('aria-label','履歴の本文');
+  content.append(el('p',fmt(version.savedAt)+' ／ '+(version.title||'無題')+' ／ '+version.kind),preview,
+   el('p','復元するとこの内容が編集中の原稿になります。現在の内容も変更履歴に保存します。'));
+  dialog('この履歴を復元しますか？',content,'この状態に復元',()=>{
+   if(!sync())return;
+   const previous=currentDraft();
+   if(model.sameText(previous,version))return;
+   const protectedDb=model.checkpoint(db,draftId,previous,now());
+   const updated=now();
+   const {title,body,kind}=version;
+   const next={...protectedDb,works:protectedDb.works.map(w=>w.id===workId?{...w,updated}:w),
+    drafts:protectedDb.drafts.map(d=>d.id===draftId?{...d,title,body,kind,updated}:d)};
+   if(commit(next)){renderEditor();notice('履歴を復元しました。')}
+   else notice('履歴を復元できませんでした。現在の原稿はそのままです。');
+  });
  }
  function renderTrash(){
   const target=$('trash-list');target.replaceChildren();
@@ -124,14 +184,22 @@
    target.append(card(item.title||'無題',(key==='works'?'作品':'原稿')+' ／ '+fmt(item.deleted),null,[button('復元',()=>{
     if(key==='drafts'&&db.works.find(w=>w.id===item.workId)?.deleted){notice('先に、この原稿が属する作品を復元してください。');return}
     if(commit({...db,[key]:db[key].map(r=>r.id===item.id?{...r,deleted:null,updated:now()}:r)})){renderTrash();notice('ゴミ箱から復元しました。')}
-   })]));
+   }),button('完全に削除',()=>permanentlyDelete(key,item))]));
   }
   if(!target.children.length)empty(target,'ゴミ箱は空です。');
+ }
+ function permanentlyDelete(key,item){
+  const scope=key==='works'?'作品とすべての原稿・変更履歴':'原稿と変更履歴';
+  dialog('完全に削除しますか？',el('p','「'+(item.title||'無題')+'」の'+scope+'を削除します。ゴミ箱からは戻せません。'),'完全に削除',()=>{
+   const next={...db,drafts:db.drafts.filter(d=>key==='works'?d.workId!==item.id:d.id!==item.id)};
+   if(key==='works')next.works=db.works.filter(w=>w.id!==item.id);
+   if(commit(next)){renderTrash();notice('完全に削除しました。')}
+  });
  }
  function dialog(title,content,confirm,action){
   const box=$('dialog');$('dialog-title').textContent=title;$('dialog-content').replaceChildren(content);
   $('dialog-confirm').textContent=confirm||'';$('dialog-confirm').hidden=!action;
-  closeDialog=action;box.returnValue='';box.showModal();
+  closeDialog=action;box.returnValue='';if(!box.open)box.showModal();
  }
  $('dialog-form').addEventListener('submit',event=>{
   event.preventDefault();
@@ -160,35 +228,106 @@
   const order=new Map(drafts.map((item,i)=>[item.id,i])),updated=now();
   if(commit({...db,works:db.works.map(w=>w.id===workId?{...w,updated}:w),drafts:db.drafts.map(item=>order.has(item.id)&&order.get(item.id)!==item.order?{...item,order:order.get(item.id),updated}:item)}))renderWork();
  }
- function download(name,content,type){
-  const url=URL.createObjectURL(new Blob([content],{type})),link=el('a');
-  link.href=url;link.download=name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+ function download(name,blob){
+  const url=URL.createObjectURL(blob),link=el('a');
+  try{link.href=url;link.download=name;document.body.append(link);link.click()}
+  finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
+ }
+ let exportStamp;
+ function parseBackup(text){
+  const data=model.parse(text);
+  if(data.works.length>2000||data.drafts.length>20000)throw Error('1ファイルあたり作品2,000件・原稿20,000件までです。');
+  return data;
  }
  function backup(){
   if(composing.size){notice('日本語入力を確定してからバックアップしてください。');return}
+  if(blocked&&savedRaw!==null&&!db.works.length){
+   notice('保存データを読み込めないため、確認済みのバックアップを作れません。');return;
+  }
   sync();
-  const stamp=now(),data={...db,lastBackup:stamp};
-  download('ことばのノート-'+stamp.slice(0,10)+'.json',JSON.stringify(data,null,2),'application/json');
-  if(commit(data)){dirty=false;if(screen==='editor-view')$('save-status').textContent='保存済み';notice('JSONを書き出しました。')}
-  else notice('現在の原稿をJSONで書き出しました。ブラウザへの保存状況は変わっていません。');
+  const stamp=now();
+  try{
+   const data=model.parse({...editorSnapshot(),lastBackup:stamp});
+   const json=JSON.stringify(data);
+   const blob=new Blob([json],{type:'application/json'});
+   if(blob.size>model.maxBackupBytes)throw Error('復元できる上限の20MBを超えています。');
+   parseBackup(json);
+   download('ことばのノート-'+stamp.replace(/[:.]/g,'-')+'.json',blob);
+   exportStamp=stamp;
+   if(screen!=='editor-view'||!dirty)commit({...db,lastBackup:stamp});
+   updateReminder();
+   notice('復元形式を確認し、JSONのダウンロードを開始しました。ファイルの保存先を開き、実際に保存されたことを確認してください。');
+  }catch(error){notice('JSONを書き出せませんでした。'+error.message+' 原稿はそのままです。')}
+ }
+ function exportText(works,filename){
+  const data=editorSnapshot();
+  const body=works.map(work=>[work.title,...model.liveDrafts(data,work.id).map(d=>[d.title,d.body].join('\n\n'))].join('\n\n')).join('\n\n────────────\n\n');
+  try{download(filename+'.txt',new Blob(['\ufeff',body],{type:'text/plain;charset=utf-8'}))}
+  catch{notice('TXTを書き出せませんでした。原稿はそのままです。')}
+ }
+ function updateReminder(){
+  const earliest=db.works.reduce((date,work)=>Math.min(date,Date.parse(work.created)),Infinity);
+  const last=exportStamp||db.lastBackup;
+  const overdue=Date.now()-(last?Date.parse(last):earliest)>=604800000;
+  $('backup-reminder').hidden=!overdue;
  }
  function backupMenu(){
   const controls=el('div',undefined,'stack');
-  controls.append(button('JSONを書き出す',()=>{$('dialog').close();backup()}),button('JSONを追加で読み込む',()=>{$('dialog').close();$('import-file').click()}));
-  const details=el('div');details.append(el('p','最終バックアップ：'+fmt(db.lastBackup)),controls);
+  controls.append(button('JSONを書き出す',()=>{$('dialog').close();backup()}),
+   button('全作品をTXTで書き出す',()=>{
+    if(composing.size){$('dialog').close();notice('日本語入力を確定してから書き出してください。');return}
+    $('dialog').close();exportText(db.works.filter(w=>!w.deleted),'ことばのノート-全作品');
+   }),
+   button('JSONを追加で読み込む',()=>{$('dialog').close();$('import-file').click()}));
+  const details=el('div',undefined,'history-list');
+  details.append(el('p','最終JSON書き出し：'+fmt(exportStamp||db.lastBackup)),
+   el('p','書き出し日時はダウンロードを開始した時刻です。ファイルの保存先を確認してください。'),controls);
   dialog('バックアップ',details);
  }
+ function renderAfterImport(){
+  if(screen==='library')renderLibrary();
+  if(screen==='work-view')renderWork();
+  if(screen==='trash-view')renderTrash();
+ }
+ function reviewImport(incoming){
+  if($('dialog').open){notice('開いている画面を閉じてから、もう一度JSONを選んでください。');return}
+  if(!sync())return;
+  const base=db;
+  const preview=model.merge(base,incoming);
+  const content=el('div',undefined,'history-list');
+  const select=el('select');
+  for(const [value,name] of [['keep','既存を維持'],['copy','別コピーとして追加']]){
+   const option=el('option',name);option.value=value;select.append(option);
+  }
+  const choice=el('label','競合したデータの扱い');choice.append(select);
+  content.append(el('p','バックアップ内：作品 '+incoming.works.length+'件、原稿 '+incoming.drafts.length+'件。'),
+   el('p','既存を維持する場合：'+preview.added+'件追加、競合 '+preview.conflicts.length+'件。'));
+  if(preview.conflicts.length)content.append(el('p',preview.conflicts.slice(0,8).join('、')+(preview.conflicts.length>8?' ほか':'')),choice);
+  dialog('復元内容を確認',content,'追加で復元する',()=>{
+   if(!sync()||db!==base){notice('編集中の内容が変わりました。もう一度JSONを選んでください。');return}
+   try{
+    const selected=select.value==='copy'?model.merge(base,incoming,id):preview;
+    if((selected.added||selected.histories)&&!commit(model.parse(selected.result))){
+     notice('復元結果を保存できませんでした。既存の原稿はそのままです。');return;
+    }
+    renderAfterImport();updateReminder();
+    notice(selected.added+'件と変更履歴 '+selected.histories+'件を追加しました。同じ内容は重複して追加しません。');
+   }catch(error){notice('復元できませんでした。'+error.message+' 既存の原稿はそのままです。')}
+  });
+ }
+ let importRequest=0;
  $('import-file').addEventListener('change',async()=>{
   const input=$('import-file'),file=input.files[0];input.value='';if(!file)return;
+  const request=++importRequest;
   try{
-   if(file.size>20*1024*1024)throw Error('20MB以下のJSONを選んでください。');
-   const data=model.parse(await file.text());
-   if(!sync())return;
-   const {result,conflicts,added}=model.merge(model.parse(db),data);
-   if(added&&!commit(result))return;
-   notice(added+'件追加しました。'+(conflicts.length?' 競合で保留：'+conflicts.length+'件（'+conflicts.slice(0,8).join('、')+'）':' 同じIDの同じ内容は追加していません。'));
-   if(screen==='library')renderLibrary();if(screen==='work-view')renderWork();if(screen==='trash-view')renderTrash();
-  }catch(error){notice('読み込めませんでした。'+error.message)}
+   if(file.size>model.maxBackupBytes)throw Error('20MB以下のJSONを選んでください。');
+   const bytes=await file.arrayBuffer();
+   if(bytes.byteLength>model.maxBackupBytes)throw Error('20MB以下のJSONを選んでください。');
+   const incoming=parseBackup(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+   if(request===importRequest)reviewImport(incoming);
+  }catch(error){
+   if(request===importRequest)notice('読み込めませんでした。'+error.message+' 既存の原稿はそのままです。');
+  }
  });
  $('home').onclick=$('back-library').onclick=()=>go('library');
  $('trash').onclick=()=>go('trash-view');$('backup').onclick=backupMenu;
@@ -200,26 +339,30 @@
   if(commit({...db,works:db.works.map(work=>work.id===workId?{...work,title,updated:now()}:work)}))renderWork();
  });
  $('new-draft').onclick=()=>named('新しい原稿','',title=>{
-  const order=Math.max(-1,...db.drafts.filter(item=>item.workId===workId).map(item=>item.order))+1;
-  const draft={...record(title),workId,body:'',kind:'章',order};
+  const order=db.drafts.reduce((last,draft)=>draft.workId===workId?Math.max(last,draft.order):last,-1)+1;
+  if(!Number.isSafeInteger(order)){notice('新しい原稿の並び順を作れません。');return}
+  const draft={...record(title),workId,body:'',kind:'章',order,history:[]};
   if(commit({...db,works:db.works.map(item=>item.id===workId?{...item,updated:draft.updated}:item),drafts:[...db.drafts,draft]})){draftId=draft.id;go('editor-view')}
  });
  $('export-text').onclick=()=>{
-  const work=currentWork(),filename=(work.title||'無題').replace(/[\\/:*?"<>|]/g,'_');
-  const body=[work.title,...model.liveDrafts(db,workId).map(d=>[d.title,d.body].join('\n\n'))].join('\n\n');
-  download(filename+'.txt','\ufeff'+body,'text/plain;charset=utf-8');
+  const work=currentWork(),filename=(work.title||'無題').replace(/[\\/:*?"<>|]/g,'_').slice(0,100);
+  exportText([work],filename);
  };
+ $('history').onclick=showHistory;
+ $('retry-save').onclick=()=>{if(sync(true))notice('原稿を保存しました。');showCount()};
+ $('rescue-backup').onclick=backup;
  $('focus').onclick=()=>{
   const on=document.body.classList.toggle('focus');$('focus').textContent=on?'集中モードを終了':'集中モード';$('focus').setAttribute('aria-pressed',String(on));
  };
  for(const field of [$('draft-title'),$('body-text'),$('draft-kind')]){
-  field.addEventListener('compositionstart',()=>{if(!composing.size)sync();composing.add(field);clearTimeout(timer);$('save-status').textContent='日本語入力中'});
+  field.addEventListener('compositionstart',()=>{composing.add(field);schedule();clearTimeout(deadline);deadline=undefined});
   field.addEventListener('compositionend',()=>{composing.delete(field);schedule()});
-  field.addEventListener('input',event=>{if(event.isComposing&&!composing.has(field))return;schedule()});
+  field.addEventListener('input',event=>{if(event.isComposing)composing.add(field);schedule()});
  }
- document.addEventListener('visibilitychange',()=>{if(document.hidden&&!composing.size)sync()});
- window.addEventListener('pagehide',()=>{if(!composing.size)sync()});
- window.addEventListener('storage',event=>{if(event.key===key&&event.newValue!==savedRaw){blocked=true;notice('別の画面で保存が変わりました。必要ならこの画面のJSONを書き出し、開き直してください。')}});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&!composing.size)sync(true)});
+ window.addEventListener('pagehide',()=>{if(!composing.size)sync(true)});
+ window.addEventListener('beforeunload',event=>{if(!composing.size)sync(true);if(dirty||composing.size){event.preventDefault();event.returnValue=''}});
+ window.addEventListener('storage',event=>{if(event.key===null||(event.key===key&&event.newValue!==savedRaw)){blocked=true;if(screen==='editor-view')saveStatus('保存失敗');notice('別の画面で保存が変わりました。必要ならこの画面のJSONを書き出し、開き直してください。')}});
  for(const control of document.querySelectorAll('.manage-list')){
   control.onclick=()=>{
    const active=control.getAttribute('aria-pressed')!=='true';
@@ -228,7 +371,5 @@
    $(control.getAttribute('aria-controls')).classList.toggle('managing',active);
   };
  }
- initialize();renderLibrary();
- const earliest=db.works.map(work=>Date.parse(work.created)).sort((a,b)=>a-b)[0];
- if(!blocked&&Date.now()-(db.lastBackup?Date.parse(db.lastBackup):earliest)>=604800000)notice('最後のバックアップから7日以上経っています。必要に応じてJSONを保存できます。');
+ initialize();renderLibrary();updateReminder();
 })();
