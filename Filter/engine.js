@@ -1,0 +1,142 @@
+'use strict';
+const PaperEngine = (() => {
+  const clamp = (n, a=0, b=255) => Math.min(b,Math.max(a,n));
+  const luma = (r,g,b) => .2126*r+.7152*g+.0722*b;
+  const full = () => [[0,0],[1,0],[1,1],[0,1]];
+  function valid(q) {
+    if(q.length!==4||q.some(p=>p.some(v=>!Number.isFinite(v)||v<0||v>1)))return false;
+    return q.every((a,i)=>{
+      const b=q[(i+1)%4],c=q[(i+2)%4];
+      return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])>.003;
+    });
+  }
+  function dimensions(q,w,h) {
+    const d=(a,b)=>Math.hypot((a[0]-b[0])*w,(a[1]-b[1])*h);
+    return [Math.max(d(q[0],q[1]),d(q[2],q[3])),Math.max(d(q[0],q[3]),d(q[1],q[2]))];
+  }
+  function matrix(q) {
+    const [[x0,y0],[x1,y1],[x2,y2],[x3,y3]]=q;
+    const dx1=x1-x2,dx2=x3-x2,dy1=y1-y2,dy2=y3-y2;
+    const sx=x0-x1+x2-x3,sy=y0-y1+y2-y3;
+    const den=dx1*dy2-dx2*dy1;
+    const g=(sx*dy2-dx2*sy)/den,h=(dx1*sy-sx*dy1)/den;
+    return [x1-x0+g*x1,x3-x0+h*x3,x0,y1-y0+g*y1,y3-y0+h*y3,y0,g,h];
+  }
+  function warp(src,sw,sh,out,dw,dh,q) {
+    const [a,b,c,d,e,f,g,h]=matrix(q);
+    for(let y=0,k=0;y<dh;y++){
+      const v=(y+.5)/dh;
+      for(let x=0;x<dw;x++,k+=4){
+        const u=(x+.5)/dw, inv=1/(g*u+h*v+1);
+        const sx=clamp((a*u+b*v+c)*inv*sw-.5,0,sw-1),sy=clamp((d*u+e*v+f)*inv*sh-.5,0,sh-1);
+        const ix=Math.floor(sx),iy=Math.floor(sy),fx=sx-ix,fy=sy-iy;
+        const p=(iy*sw+ix)*4, right=ix<sw-1?4:0, down=iy<sh-1?sw*4:0;
+        for(let n=0;n<4;n++)out[k+n]=(src[p+n]*(1-fx)+src[p+right+n]*fx)*(1-fy)+(src[p+down+n]*(1-fx)+src[p+down+right+n]*fx)*fy;
+      }
+    }
+  }
+  function detect(data,w,h) {
+    const points=[],lum=[];
+    for(let i=0;i<data.length;i+=4)lum.push(luma(data[i],data[i+1],data[i+2]));
+    const sorted=[...lum].sort((a,b)=>a-b), light=sorted[Math.floor(sorted.length*.85)];
+    if(light<122||light-sorted[Math.floor(sorted.length*.2)]<27)return null;
+    const threshold=Math.max(108,light-50);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const i=y*w+x,p=i*4;
+      if(data[p+3]>220&&lum[i]>=threshold&&Math.max(data[p],data[p+1],data[p+2])-Math.min(data[p],data[p+1],data[p+2])<60)points.push(i);
+    }
+    const mask=new Uint8Array(w*h);
+    for(const i of points)mask[i]=1;
+    let largest=[];
+    for(const start of points){
+      if(mask[start]!==1)continue;
+      const component=[start]; mask[start]=0;
+      for(let j=0;j<component.length;j++){
+        const i=component[j];
+        for(const next of [i%w?i-1:-1,i%w<w-1?i+1:-1,i-w,i+w]){
+          if(mask[next]!==1)continue;
+          mask[next]=0;component.push(next);
+        }
+      }
+      if(component.length>largest.length)largest=component;
+    }
+    if(largest.length<w*h*.24||largest.length>w*h*.94)return null;
+    // Diagonal extrema estimate the four paper corners on a small analysis image.
+    const corners=[null,null,null,null],scores=[Infinity,Infinity,Infinity,Infinity];
+    for(const i of largest){
+      const x=(i%w+.5)/w,y=(Math.floor(i/w)+.5)/h;
+      [x+y,1-x+y,2-x-y,x+1-y].forEach((score,k)=>{
+        if(score<scores[k]){scores[k]=score;corners[k]=[x,y]}
+      });
+    }
+    if(!valid(corners))return null;
+    const area=corners.reduce((sum,p,i)=>sum+p[0]*corners[(i+1)%4][1]-p[1]*corners[(i+1)%4][0],0)/2;
+    if(area<.23||area>.95||largest.length/(w*h*area)<.76)return null;
+    return corners;
+  }
+  function paper(data,w,h) {
+    const grid=6,cells=Array.from({length:grid*grid},()=>[]),samples=[];
+    const step=Math.max(1,Math.floor(Math.min(w,h)/100));
+    for(let y=0;y<h;y+=step)for(let x=0;x<w;x+=step){
+      const i=(y*w+x)*4,r=data[i],g=data[i+1],b=data[i+2],light=luma(r,g,b);
+      if(light<85||Math.max(r,g,b)-Math.min(r,g,b)>54||data[i+3]<220)continue;
+      const sample=[light,r,g,b];
+      samples.push(sample);cells[Math.floor(y*grid/h)*grid+Math.floor(x*grid/w)].push(sample);
+    }
+    if(samples.length<30)return null;
+    const rank=(list,p)=>list.sort((a,b)=>a[0]-b[0])[Math.floor((list.length-1)*p)];
+    const base=rank(samples,.84),gain=[1,2,3].map(i=>clamp(base[0]/Math.max(1,base[i]),.86,1.17));
+    return {grid,gain,white:base[0],map:cells.map(cell=>cell.length>=5?rank(cell,.82)[0]:base[0])};
+  }
+  function shade(p,x,y) {
+    const u=clamp(x*p.grid-.5,0,p.grid-1),v=clamp(y*p.grid-.5,0,p.grid-1);
+    const i=Math.floor(u),j=Math.floor(v),r=Math.min(i+1,p.grid-1),b=Math.min(j+1,p.grid-1);
+    const a=p.map[j*p.grid+i]*(1-u+i)+p.map[j*p.grid+r]*(u-i);
+    const c=p.map[b*p.grid+i]*(1-u+i)+p.map[b*p.grid+r]*(u-i);
+    return clamp(p.white-a*(1-v+j)-c*(v-j),0,65);
+  }
+  function tone(data,w,h,settings,profile=paper(data,w,h)) {
+    const s=settings, amount=s.strength/100;
+    if(!amount)return;
+    for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i+=4){
+      const r=data[i],g=data[i+1],b=data[i+2],light=luma(r,g,b),chroma=Math.max(r,g,b)-Math.min(r,g,b);
+      const neutral=clamp(1-chroma/65,0,1);
+      const local=profile&&s.shadow?shade(profile,x/w,y/h)*s.shadow*.011:0;
+      let lift=(s.brightness*.63+(light-130)*s.contrast*.006)*amount;
+      lift+=(local*(.25+.75*neutral)*clamp((light-25)/105,0,1)
+        +(profile?clamp(243-profile.white,0,115)*neutral*clamp((light-95)/95,0,1)*s.whiten*.009:0))*amount;
+      if(lift>0)lift*=clamp((250-light)/62,0,1);
+      const bal=profile?s.balance*.01*amount*(.37+.63*neutral):0, warm=s.temperature*.26*amount;
+      const target=light+lift,sat=1+s.saturation*.009*amount;
+      const dr=(r-light)*sat+r*(profile?profile.gain[0]-1:0)*bal+warm;
+      const dg=(g-light)*sat+g*(profile?profile.gain[1]-1:0)*bal;
+      const db=(b-light)*sat+b*(profile?profile.gain[2]-1:0)*bal-warm;
+      const hi=Math.max(dr,dg,db),lo=Math.min(dr,dg,db);
+      const center=clamp(target,0,255);
+      const gamut=Math.min(1,hi>0?(255-center)/hi:1,lo<0?center/-lo:1);
+      data[i]=center+dr*gamut;data[i+1]=center+dg*gamut;data[i+2]=center+db*gamut;
+    }
+    if(!(s.sharp||s.noise))return;
+    const src=new Uint8ClampedArray(data);
+    for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+      const i=(y*w+x)*4,stride=w*4;
+      for(let c=0;c<3;c++){
+        const p=i+c,avg=(src[p-4]+src[p+4]+src[p-stride]+src[p+stride])/4;
+        const delta=src[p]-avg;
+        const sharp=clamp(Math.abs(delta)/9,0,1)*s.sharp*.012;
+        const smooth=clamp(1-Math.abs(delta)/24,0,1)*s.noise*.009;
+        data[p]=src[p]+clamp(delta,-32,32)*(sharp-smooth)*amount;
+      }
+    }
+  }
+  function frame(w,h,ratio,border,max) {
+    const r={'square':1,'portrait':4/5,'story':9/16,'landscape':4/3}[ratio];
+    const pad=Math.min(w,h)*border/100;
+    let fw=w+2*pad,fh=h+2*pad;
+    if(r){if(fw/fh<r)fw=fh*r;else fh=fw/r;}
+    const scale=Math.min(1,max/Math.max(fw,fh));
+    return {w:Math.max(1,Math.round(fw*scale)),h:Math.max(1,Math.round(fh*scale)),iw:Math.max(1,Math.round(w*scale)),ih:Math.max(1,Math.round(h*scale))};
+  }
+  return {clamp,full,valid,dimensions,matrix,warp,detect,paper,tone,frame};
+})();
+if(typeof module!=='undefined')module.exports=PaperEngine;

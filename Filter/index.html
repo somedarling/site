@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f5f1e9">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<title>紙いろ｜アナログ絵の写真補正</title>
+<link rel="stylesheet" href="./style.css">
+<script src="./engine.js" defer></script>
+<script src="./app.js" defer></script>
+</head>
+<body>
+<header class="mast"><div class="brand"><span class="mark" aria-hidden="true">▧</span><div><h1>紙いろ</h1><p>アナログ絵の写真補正</p></div></div><span class="device">画像はこの端末内だけで処理</span></header>
+<main>
+<section class="workspace" aria-label="画像プレビュー">
+ <div class="section-top"><div><h2>プレビュー</h2><p id="file-name">写真を選ぶとここに表示されます</p></div><label class="button primary file-button">写真を選ぶ<input type="file" id="photo" accept="image/*"></label></div>
+ <div class="view-bar"><div class="segment" aria-label="表示"><button data-view="before" aria-pressed="false" disabled>元画像</button><button data-view="after" aria-pressed="true" disabled>補正後</button><button data-view="split" aria-pressed="false" disabled>比較</button></div><label class="zoom">拡大 <select id="zoom" disabled><option value="1">全体</option><option value="2">2倍</option><option value="3">3倍</option></select></label></div>
+ <div class="stage" id="stage">
+  <div class="empty" id="empty"><span aria-hidden="true" class="paper-icon">▱</span><h3>絵の写真を開く</h3><p>写真を選ぶか、ここへドラッグ</p><button id="example">サンプルで試す</button></div>
+  <div class="image-box" id="image-box" hidden><canvas id="after" aria-label="補正後のプレビュー"></canvas><canvas id="before" aria-label="元画像のプレビュー" hidden></canvas><span id="divider" aria-hidden="true" hidden></span><div id="corners" hidden><canvas id="grid" aria-hidden="true"></canvas><button class="handle" aria-label="左上の角を動かす">1</button><button class="handle" aria-label="右上の角を動かす">2</button><button class="handle" aria-label="右下の角を動かす">3</button><button class="handle" aria-label="左下の角を動かす">4</button></div></div>
+ </div>
+ <label id="split-control" hidden>比較位置 <input id="split" type="range" min="0" max="100" value="50"></label>
+ <p class="status" id="status" role="status">PNG・JPEGなど、ブラウザで開ける写真に対応します。</p>
+</section>
+<aside aria-label="補正と書き出し">
+ <fieldset id="editor" disabled>
+ <section class="panel"><div class="section-top"><h2>写真を整える</h2><button class="primary" id="auto">自動補正</button></div>
+ <label class="control">プリセット<select id="preset"></select></label>
+ <div id="strength-wrap"></div>
+ <details open><summary>色と明るさ</summary><div class="sliders" id="color"></div></details>
+ <details><summary>質感と紙</summary><div class="sliders" id="texture"></div></details>
+ </section>
+ <section class="panel"><h2>切り抜きと角度</h2><div class="buttons geometry"><button id="detect">紙を自動検出</button><button id="edit-corners" aria-pressed="false">四隅を合わせる</button><button id="left" aria-label="左へ90度回転">↶ 90°</button><button id="right" aria-label="右へ90度回転">↷ 90°</button></div><label class="control">傾き <output id="angle-value">0°</output><input id="angle" type="range" min="-20" max="20" step=".25" value="0"></label><p class="hint" id="crop-hint" hidden>紙の角に番号を合わせてください。矢印キーでも動かせます。<button id="clear-crop">切り抜きを解除</button></p></section>
+ <section class="panel save-panel"><h2>書き出し</h2><div class="save-grid"><label class="control">比率<select id="ratio"><option value="original">元の比率</option><option value="square">正方形 1:1</option><option value="portrait">縦長 4:5</option><option value="story">縦長 9:16</option><option value="landscape">横長 4:3</option></select></label><label class="control">長辺<select id="size"><option value="3200">最大 3200 px</option><option value="2048">最大 2048 px</option><option value="1080">最大 1080 px</option></select></label><label class="control">形式<select id="format"><option value="png">PNG</option><option value="jpeg">JPG</option></select></label><label class="control" id="quality-wrap" hidden>JPG画質<select id="quality"><option value="0.95">高画質</option><option value="0.86">標準</option><option value="0.72">軽量</option></select></label></div><div id="border-wrap"></div><p class="hint" id="dimensions"></p><button class="primary save" id="save">画像を保存</button><a class="button download" id="download" hidden>保存できないときはここをタップ</a></section>
+ <div class="buttons history"><button id="undo">↶ 元に戻す</button><button id="redo">↷ やり直し</button><button id="reset">リセット</button></div>
+ </fieldset>
+</aside>
+</main>
+<footer>紙いろ <span>画像データは保存設定に含まれません</span></footer>
+</body>
+</html>
