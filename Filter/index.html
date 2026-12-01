@@ -23,7 +23,10 @@
   <div class="image-box" id="image-box" hidden><canvas id="after" aria-label="補正後のプレビュー"></canvas><canvas id="before" aria-label="元画像のプレビュー" hidden></canvas><span id="divider" aria-hidden="true" hidden></span><div id="corners" hidden><canvas id="grid" aria-hidden="true"></canvas><button class="handle" aria-label="左上の角を動かす">1</button><button class="handle" aria-label="右上の角を動かす">2</button><button class="handle" aria-label="右下の角を動かす">3</button><button class="handle" aria-label="左下の角を動かす">4</button></div></div>
  </div>
  <label id="split-control" hidden>比較位置 <input id="split" type="range" min="0" max="100" value="50"></label>
- <fieldset id="crop-tools" class="crop-tools" hidden disabled aria-label="切り抜き">
+ <div class="edit-tabs" id="edit-tabs" role="tablist" aria-label="写真編集" hidden>
+ <button type="button" id="tab-crop" role="tab" aria-controls="crop-tools" aria-selected="true">トリミング</button><button type="button" id="tab-filter" role="tab" aria-controls="filter-panel" aria-selected="false" tabindex="-1">フィルタ</button><button type="button" id="tab-stamp" role="tab" aria-controls="stamp-panel" aria-selected="false" tabindex="-1">切手風</button>
+ </div>
+ <fieldset id="crop-tools" class="crop-tools" role="tabpanel" aria-labelledby="tab-crop" hidden disabled>
  <div class="buttons"><button id="crop-rectangle" aria-pressed="false">四角で切り抜く</button><button id="crop-done" class="primary" hidden>この範囲で加工する</button><button id="clear-crop" hidden>写真全体に戻す</button></div>
  <p class="hint" id="crop-hint" hidden></p>
  <details><summary>自動検出・台形補正・回転</summary><div class="buttons"><button id="detect">紙を自動検出</button><button id="edit-corners" aria-pressed="false">四隅を個別に動かす</button><button id="left" aria-label="左へ90度回転">↶ 90°</button><button id="right" aria-label="右へ90度回転">↷ 90°</button></div><label class="control">傾き <output id="angle-value">0°</output><input id="angle" type="range" min="-20" max="20" step=".25" value="0"></label></details>
@@ -32,14 +35,14 @@
 </section>
 <aside aria-label="補正と書き出し">
  <fieldset id="editor" disabled>
- <section class="panel"><div class="section-top"><h2>写真を整える</h2><button class="primary" id="auto">自動補正</button></div>
+ <section class="panel" id="filter-panel" role="tabpanel" aria-labelledby="tab-filter" hidden><div class="section-top"><h2>写真を整える</h2><button class="primary" id="auto">自動補正</button></div>
  <div class="preset-picker" aria-labelledby="preset-label"><h3 id="preset-label">プリセット</h3><div id="preset-options" class="preset-options"></div><p id="preset-current" class="preset-status" role="status"></p></div>
  <div id="strength-wrap"></div>
  <details open><summary>色と明るさ</summary><div class="sliders" id="color"></div></details>
  <details><summary>質感と紙</summary><div class="sliders" id="texture"></div></details>
  </section>
 
- <section class="panel stamp-panel"><div class="section-top"><h2>切手フレーム</h2><button type="button" id="stamp-toggle" aria-pressed="false">切手を付ける</button></div>
+ <section class="panel stamp-panel" id="stamp-panel" role="tabpanel" aria-labelledby="tab-stamp" hidden><div class="section-top"><h2>切手フレーム</h2><button type="button" id="stamp-toggle" aria-pressed="false">切手を付ける</button></div>
  <div id="stamp-options" hidden><fieldset class="stamp-colors"><legend>縁の色</legend><div class="preset-options"><button type="button" data-stamp-color="white" aria-pressed="true">白</button><button type="button" data-stamp-color="auto" aria-pressed="false">画像から抽出</button><button type="button" data-stamp-color="custom" aria-pressed="false">好きな色</button></div></fieldset>
  <label class="stamp-color-picker" id="stamp-custom-wrap" hidden>縁の色を選ぶ<input type="color" id="stamp-custom" value="#718c84"></label>
  <div class="section-top stamp-shadow-row"><span>切手の影</span><button type="button" id="stamp-shadow" aria-pressed="false">影なし</button></div>
