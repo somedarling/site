@@ -107,7 +107,13 @@ const PaperEngine = (() => {
         +(profile?clamp(243-profile.white,0,115)*neutral*clamp((light-95)/95,0,1)*s.whiten*.009:0))*amount;
       if(lift>0)lift*=clamp((250-light)/62,0,1);
       const bal=profile?s.balance*.01*amount*(.37+.63*neutral):0, warm=s.temperature*.26*amount;
-      const target=light+lift,sat=1+s.saturation*.009*amount;
+      // Lift midtones without flattening dark ink or clipping bright paper.
+      const headroom=255-light;
+      const exposure=(s.exposure||0)*.011*amount*Math.sqrt(light*headroom)
+        *clamp((light-15)/70,0,1)*headroom/(headroom+16);
+      const target=light+lift+exposure;
+      const vibrance=(s.vibrance||0)*.021*clamp(chroma/13,0,1)*clamp(1-chroma/215,0,1);
+      const sat=1+(s.saturation*.009+vibrance)*amount;
       const dr=(r-light)*sat+r*(profile?profile.gain[0]-1:0)*bal+warm;
       const dg=(g-light)*sat+g*(profile?profile.gain[1]-1:0)*bal;
       const db=(b-light)*sat+b*(profile?profile.gain[2]-1:0)*bal-warm;
