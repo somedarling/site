@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const $=id=>document.getElementById(id), E=PaperEngine;
+  const $=id=>document.getElementById(id), E=PaperEngine,S=PaperStamp;
   const presets={
     natural:{label:'ナチュラル補正',brightness:9,contrast:5,balance:40,shadow:30,whiten:15,saturation:5,sharp:8},
     line:{label:'線画くっきり',brightness:7,contrast:27,balance:40,whiten:20,shadow:20,sharp:30,noise:8},
@@ -18,15 +18,20 @@
     ['saturation','彩度',-45,45,'color'],
     ['shadow','影を軽減',0,100,'texture'],['whiten','紙を明るく',0,100,'texture'],
     ['sharp','シャープネス',0,65,'texture'],['noise','ノイズ軽減',0,70,'texture'],
-    ['border','白フチ',0,20,'border-wrap']
+    ['border','白フチ',0,20,'border-wrap'],
+    ['stampWidth','縁の太さ',3,19,'stamp-sliders'],
+    ['stampTooth','ギザギザの大きさ',1,5,'stamp-sliders'],
+    ['stampRound','角の丸み',0,8,'stamp-sliders'],
+    ['stampOpacity','影の強さ',0,100,'stamp-shadow-wrap']
   ];
   const key='kamiiro:settings:1', angles=[-20,20], geometry=()=>({turn:0,angle:0,crop:E.full()});
-  const blank=()=>({...Object.fromEntries(controls.map(([name])=>[name,0])),strength:70,border:0,preset:'manual',ratio:'original',size:'3200',format:'png',quality:'0.95',...geometry()});
-  const encodeSettings=s=>Object.fromEntries([...controls.map(([name])=>name),'preset','ratio','size','format','quality'].map(name=>[name,s[name]]));
+  const blank=()=>({...Object.fromEntries(controls.map(([name])=>[name,0])),strength:70,border:0,stampWidth:9,stampTooth:2.5,stampRound:0.5,stampOpacity:50,stampEnabled:false,stampShadow:false,stampColor:'white',stampCustom:'#718c84',preset:'manual',ratio:'original',size:'3200',format:'png',quality:'0.95',...geometry()});
+  const encodeSettings=s=>Object.fromEntries([...controls.map(([name])=>name),'preset','ratio','size','format','quality','stampEnabled','stampShadow','stampColor','stampCustom'].map(name=>[name,s[name]]));
   const canvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
   const ctx=c=>c.getContext('2d',{willReadFrequently:true});
   const clone=value=>JSON.parse(JSON.stringify(value));
   const handles=[...document.querySelectorAll('.handle')];
+  const stampColors=[...document.querySelectorAll('[data-stamp-color]')];
   const views=[...document.querySelectorAll('[data-view]')];
   let source=null, filename='', settings=blank(), stack=[], step=0, view='after', corners=false;
   let geometricCache, rendered, renderQueue, loadNumber=0, activeDownload=null, saving=false;
@@ -35,6 +40,7 @@
     clearTimeout(renderQueue);
     renderQueue=setTimeout(draw,45);
   }
+  const unit=name=>name==='strength'||name==='border'||name.startsWith('stamp')?'%':'';
   function commit(){
     const old=stack[step];
     if(old&&JSON.stringify(old)===JSON.stringify(settings))return;
@@ -51,18 +57,22 @@
   for(const [name,label,min,max,parent] of controls){
     const wrap=document.createElement('label'),range=document.createElement('input'),value=document.createElement('output');
     wrap.className='control';wrap.append(label,value,range);
-    range.type='range';range.id=name;range.min=min;range.max=max;range.step=1;
+    range.type='range';range.id=name;range.min=min;range.max=max;range.step=name==='stampTooth'||name==='stampRound'?0.5:1;
     value.id=name+'-value';value.htmlFor=name;
     $(parent).append(wrap);
     range.oninput=()=>{
       settings[name]=Number(range.value);
-      value.value=range.value+(name==='strength'||name==='border'?'%':'');
+      value.value=range.value+unit(name);
       schedule();
     };
     range.onchange=commit;
   }
-  for(const [id,label] of [['manual','カスタム・補正なし'],...Object.entries(presets).map(([id,p])=>[id,p.label])]){
-    const option=document.createElement('option');option.value=id;option.textContent=label;$('preset').append(option);
+  const presetButtons=new Map();
+  for(const [id,label] of [...Object.entries(presets).map(([id,p])=>[id,p.label]),['manual','補正なし']]){
+    const button=document.createElement('button');
+    button.type='button';button.textContent=label;button.setAttribute('aria-pressed','false');
+    button.onclick=()=>applyPreset(id);
+    $('preset-options').append(button);presetButtons.set(id,button);
   }
   function readSettings(){
     const next=blank();
@@ -70,7 +80,11 @@
       const stored=JSON.parse(localStorage.getItem(key));
       if(!stored||typeof stored!=='object')return next;
       for(const [name,,min,max] of controls)if(Number.isFinite(stored[name]))next[name]=E.clamp(stored[name],min,max);
-      for(const name of ['ratio','size','format','quality','preset']){
+      for(const name of ['stampEnabled','stampShadow'])if(typeof stored[name]==='boolean')next[name]=stored[name];
+      if(['white','auto','custom'].includes(stored.stampColor))next.stampColor=stored.stampColor;
+      if(/^#[0-9a-f]{6}$/i.test(stored.stampCustom))next.stampCustom=stored.stampCustom;
+      if(presetButtons.has(stored.preset))next.preset=stored.preset;
+      for(const name of ['ratio','size','format','quality']){
         if([...$(name).options].some(o=>o.value===stored[name]))next[name]=stored[name];
       }
     }catch{}
@@ -78,11 +92,26 @@
   }
   function update(){
     for(const [name] of controls){
-      $(name).value=settings[name];$(name+'-value').value=settings[name]+(name==='strength'||name==='border'?'%':'');
+      $(name).value=settings[name];$(name+'-value').value=settings[name]+unit(name);
     }
-    for(const name of ['preset','ratio','size','format','quality','angle'])$(name).value=settings[name];
+    for(const name of ['ratio','size','format','quality','angle'])$(name).value=settings[name];
+    for(const [id,button] of presetButtons)button.setAttribute('aria-pressed',String(id===settings.preset));
+    $('preset-current').textContent='選択中：'+(presets[settings.preset]?.label||'補正なし');
     $('angle-value').value=settings.angle+'°';
-    $('quality-wrap').hidden=settings.format!=='jpeg';
+    const stamp=settings.stampEnabled;
+    $('stamp-toggle').setAttribute('aria-pressed',String(stamp));
+    $('stamp-toggle').textContent=stamp?'切手を外す':'切手を付ける';
+    $('stamp-options').hidden=!stamp;
+    if(!stamp)$('stamp-details').open=false;
+    $('stamp-shadow').setAttribute('aria-pressed',String(settings.stampShadow));
+    $('stamp-shadow').textContent=settings.stampShadow?'影あり':'影なし';
+    $('stamp-shadow-wrap').hidden=!settings.stampShadow;
+    $('stamp-custom-wrap').hidden=settings.stampColor!=='custom';
+    $('stamp-custom').value=settings.stampCustom;
+    for(const button of stampColors)button.setAttribute('aria-pressed',String(button.dataset.stampColor===settings.stampColor));
+    $('format-wrap').hidden=stamp;$('border-wrap').hidden=stamp;
+    $('save').textContent=stamp?'透過PNGを保存':'画像を保存';
+    $('quality-wrap').hidden=stamp||settings.format!=='jpeg';
     $('undo').disabled=step===0;$('redo').disabled=step===stack.length-1;
     $('edit-corners').setAttribute('aria-pressed',String(corners));
     $('edit-corners').textContent=corners?'四隅を確定':'四隅を合わせる';
@@ -97,7 +126,7 @@
   }
   function load(image,name){
     forgetDownload();source=fit(image,3200);filename=name;geometricCache=null;
-    settings=readSettings();stack=[clone(settings)];step=0;view='after';corners=false;
+    settings=readSettings();$('stamp-details').open=false;stack=[clone(settings)];step=0;view='after';corners=false;
     $('file-name').textContent=name;$('editor').disabled=false;$('empty').hidden=true;$('image-box').hidden=false;
     $('zoom').disabled=false;$('zoom').value='1';views.forEach(b=>b.disabled=false);
     update();schedule();message('プリセットやスライダーで調整できます。');
@@ -160,7 +189,17 @@
     draw.putImageData(data,0,0);
     return output;
   }
-  function compose(output,image,max){
+  function stampColor(image){
+    if(settings.stampColor==='white')return '#ffffff';
+    if(settings.stampColor==='custom')return settings.stampCustom;
+    const sample=fit(image,56);
+    return S.color(ctx(sample).getImageData(0,0,sample.width,sample.height).data);
+  }
+  function layout(w,h,max){
+    return settings.stampEnabled?S.layout(w,h,settings,max):E.frame(w,h,settings.ratio,settings.border,max);
+  }
+  function compose(output,image,max,color){
+    if(settings.stampEnabled)return S.draw(output,image,layout(image.width,image.height,max),color||stampColor(image));
     const f=E.frame(image.width,image.height,settings.ratio,settings.border,max),draw=ctx(output);
     output.width=f.w;output.height=f.h;
     draw.fillStyle='#fff';draw.fillRect(0,0,f.w,f.h);
@@ -198,20 +237,23 @@
     if(!source)return;
     try{
       const output=$('after'),before=$('before'),split=!corners&&view==='split';
+      $('image-box').classList.toggle('transparent',settings.stampEnabled&&!corners&&view!=='before');
       before.hidden=!split;$('divider').hidden=!split;$('split-control').hidden=!split;$('corners').hidden=!corners;
       const previewMax=Math.min(1150,Math.max(650,Math.ceil($('stage').clientWidth*1.35)));
       if(corners)showRaw(output,rotated(previewMax));
       else if(view==='before')showRaw(output,fit(source,previewMax));
       else{
         const image=renderImage(previewMax,true);
-        compose(output,image,Math.min(previewMax,Number(settings.size)));
-        if(split){compose(before,renderImage(previewMax,false),Math.min(previewMax,Number(settings.size)));updateSplit()}
+        const max=Math.min(previewMax,Number(settings.size));
+        const color=settings.stampEnabled?stampColor(image):null;
+        compose(output,image,max,color);
+        if(split){compose(before,renderImage(previewMax,false),max,color);updateSplit()}
       }
       if(corners)drawCorners();
       fitDisplay();
       const rad=(settings.turn*90+settings.angle)*Math.PI/180,c=Math.abs(Math.cos(rad)),s=Math.abs(Math.sin(rad));
       const [w,h]=E.dimensions(settings.crop,source.width*c+source.height*s,source.width*s+source.height*c);
-      const frame=E.frame(w,h,settings.ratio,settings.border,Number(settings.size));
+      const frame=layout(w,h,Number(settings.size));
       $('dimensions').textContent='書き出し目安 '+frame.w+' × '+frame.h+' px';
       rendered=true;
     }catch{rendered=false;message('プレビューを作れませんでした。小さい写真で試してください。')}
@@ -221,13 +263,19 @@
   $('zoom').onchange=fitDisplay;$('split').oninput=updateSplit;
   window.addEventListener('resize',fitDisplay);
   function applyPreset(name){
-    for(const [control] of controls)if(!['strength','border'].includes(control))settings[control]=presets[name]?.[control]||0;
+    for(const [control] of controls)if(!['strength','border'].includes(control)&&!control.startsWith('stamp'))settings[control]=presets[name]?.[control]||0;
     if(!settings.strength)settings.strength=70;
     settings.preset=name;commit();showView('after');
+    message(presets[name]?presets[name].label+'を適用しました。強さや各項目を調整できます。':'色と質感の補正を解除しました。');
   }
-  $('preset').onchange=()=>applyPreset($('preset').value);
-  $('auto').onclick=()=>{applyPreset('natural');message('ナチュラル補正を適用しました。強さを調整できます。')};
+  $('auto').onclick=()=>applyPreset(settings.preset==='manual'?'natural':settings.preset);
   for(const name of ['ratio','size','format','quality'])$(name).onchange=()=>{settings[name]=$(name).value;commit();showView('after')};
+  const showStamp=()=>{commit();showView('after')};
+  $('stamp-toggle').onclick=()=>{settings.stampEnabled=!settings.stampEnabled;showStamp()};
+  $('stamp-shadow').onclick=()=>{settings.stampShadow=!settings.stampShadow;showStamp()};
+  for(const button of stampColors)button.onclick=()=>{settings.stampColor=button.dataset.stampColor;showStamp()};
+  $('stamp-custom').oninput=()=>{settings.stampCustom=$('stamp-custom').value;schedule()};
+  $('stamp-custom').onchange=showStamp;
   $('angle').oninput=()=>{
     settings.angle=E.clamp(Number($('angle').value),...angles);
     settings.crop=E.full();$('angle-value').value=settings.angle+'°';schedule();
@@ -288,9 +336,10 @@
   $('save').onclick=async()=>{
     if(!source||!rendered||saving)return;
     saving=true;$('editor').disabled=true;
-    const token=loadNumber,mime='image/'+settings.format,quality=Number(settings.quality);
-    const suffix=settings.format==='jpeg'?'jpg':'png';
-    const name=filename.replace(/\.[^.]+$/,'')+'-補正.'+suffix;
+    const format=settings.stampEnabled?'png':settings.format;
+    const token=loadNumber,mime='image/'+format,quality=Number(settings.quality);
+    const suffix=format==='jpeg'?'jpg':'png';
+    const name=filename.replace(/\.[^.]+$/,'')+(settings.stampEnabled?'-切手.':'-補正.')+suffix;
     message('保存用の画像を作成しています…');
     try{
       await new Promise(resolve=>setTimeout(resolve,30));

@@ -74,3 +74,18 @@ footer span{margin-left:10px}
  input[type=range]{height:40px}
  footer{padding:0 12px 22px}
 }
+
+.preset-picker { margin-top: 10px; }
+.preset-picker h3 { font-size: .9rem; margin-bottom: 5px; }
+.preset-options { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px; }
+.preset-options button { padding-inline: 5px; font-size: .86rem; }
+.preset-options button[aria-pressed=true] { font-weight: 700; background: var(--tint); border-color: #86ada0; color: #174f46; }
+
+#stamp-toggle[aria-pressed=true], #stamp-shadow[aria-pressed=true] { background: var(--tint); border-color: #86ada0; color: #174f46; }
+.stamp-colors { margin: 9px 0; }
+.stamp-colors legend { font-size: .88rem; margin-bottom: 5px; }
+.stamp-colors .preset-options { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.stamp-color-picker { display: flex; justify-content: space-between; align-items: center; font-size: .88rem; }
+.stamp-color-picker input { min-height: 44px; width: 62px; padding: 3px; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; }
+.stamp-shadow-row { margin-top: 7px; }
+.image-box.transparent { background: repeating-conic-gradient(#e2e5db 0% 25%,#f7f8f3 0% 50%) 0 / 18px 18px; }
