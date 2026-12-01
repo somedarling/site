@@ -74,3 +74,9 @@ footer span{margin-left:10px}
  input[type=range]{height:40px}
  footer{padding:0 12px 22px}
 }
+
+.preset-picker { margin-top: 10px; }
+.preset-picker h3 { font-size: .9rem; margin-bottom: 5px; }
+.preset-options { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px; }
+.preset-options button { padding-inline: 5px; font-size: .86rem; }
+.preset-options button[aria-pressed=true] { font-weight: 700; background: var(--tint); border-color: #86ada0; color: #174f46; }

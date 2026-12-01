@@ -27,7 +27,7 @@
 <aside aria-label="補正と書き出し">
  <fieldset id="editor" disabled>
  <section class="panel"><div class="section-top"><h2>写真を整える</h2><button class="primary" id="auto">自動補正</button></div>
- <label class="control">プリセット<select id="preset"></select></label>
+ <div class="preset-picker" aria-labelledby="preset-label"><h3 id="preset-label">プリセット</h3><div id="preset-options" class="preset-options"></div><p id="preset-current" class="hint" role="status"></p></div>
  <div id="strength-wrap"></div>
  <details open><summary>色と明るさ</summary><div class="sliders" id="color"></div></details>
  <details><summary>質感と紙</summary><div class="sliders" id="texture"></div></details>

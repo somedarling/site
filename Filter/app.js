@@ -61,8 +61,12 @@
     };
     range.onchange=commit;
   }
-  for(const [id,label] of [['manual','カスタム・補正なし'],...Object.entries(presets).map(([id,p])=>[id,p.label])]){
-    const option=document.createElement('option');option.value=id;option.textContent=label;$('preset').append(option);
+  const presetButtons=new Map();
+  for(const [id,label] of [...Object.entries(presets).map(([id,p])=>[id,p.label]),['manual','補正なし']]){
+    const button=document.createElement('button');
+    button.type='button';button.textContent=label;button.setAttribute('aria-pressed','false');
+    button.onclick=()=>applyPreset(id);
+    $('preset-options').append(button);presetButtons.set(id,button);
   }
   function readSettings(){
     const next=blank();
@@ -70,7 +74,8 @@
       const stored=JSON.parse(localStorage.getItem(key));
       if(!stored||typeof stored!=='object')return next;
       for(const [name,,min,max] of controls)if(Number.isFinite(stored[name]))next[name]=E.clamp(stored[name],min,max);
-      for(const name of ['ratio','size','format','quality','preset']){
+      if(presetButtons.has(stored.preset))next.preset=stored.preset;
+      for(const name of ['ratio','size','format','quality']){
         if([...$(name).options].some(o=>o.value===stored[name]))next[name]=stored[name];
       }
     }catch{}
@@ -80,7 +85,9 @@
     for(const [name] of controls){
       $(name).value=settings[name];$(name+'-value').value=settings[name]+(name==='strength'||name==='border'?'%':'');
     }
-    for(const name of ['preset','ratio','size','format','quality','angle'])$(name).value=settings[name];
+    for(const name of ['ratio','size','format','quality','angle'])$(name).value=settings[name];
+    for(const [id,button] of presetButtons)button.setAttribute('aria-pressed',String(id===settings.preset));
+    $('preset-current').textContent='選択中：'+(presets[settings.preset]?.label||'補正なし');
     $('angle-value').value=settings.angle+'°';
     $('quality-wrap').hidden=settings.format!=='jpeg';
     $('undo').disabled=step===0;$('redo').disabled=step===stack.length-1;
@@ -224,9 +231,9 @@
     for(const [control] of controls)if(!['strength','border'].includes(control))settings[control]=presets[name]?.[control]||0;
     if(!settings.strength)settings.strength=70;
     settings.preset=name;commit();showView('after');
+    message(presets[name]?presets[name].label+'を適用しました。強さや各項目を調整できます。':'色と質感の補正を解除しました。');
   }
-  $('preset').onchange=()=>applyPreset($('preset').value);
-  $('auto').onclick=()=>{applyPreset('natural');message('ナチュラル補正を適用しました。強さを調整できます。')};
+  $('auto').onclick=()=>applyPreset(settings.preset==='manual'?'natural':settings.preset);
   for(const name of ['ratio','size','format','quality'])$(name).onchange=()=>{settings[name]=$(name).value;commit();showView('after')};
   $('angle').oninput=()=>{
     settings.angle=E.clamp(Number($('angle').value),...angles);
