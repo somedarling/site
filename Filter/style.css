@@ -105,3 +105,12 @@ footer span{margin-left:10px}
  .stage { height: clamp(235px,48svh,420px); }
  .view-bar { flex-wrap: wrap; }
 }
+
+.empty-actions { display: grid; justify-items: center; gap: 4px; }
+.empty-actions .file-button { padding-inline: 20px; }
+.sample-button { border-color: transparent; background: transparent; color: var(--quiet); font-size: .8rem; text-decoration: underline; text-underline-offset: 3px; }
+
+.edit-tabs { grid-template-columns: repeat(4,minmax(0,1fr)); }
+#signature-handle { position: absolute; z-index: 2; border: 2px dashed #286962; outline: 1px solid white; cursor: move; touch-action: none; }
+.rotation button { min-width: 50px; }
+#signature-options .buttons { margin-block: 8px; }

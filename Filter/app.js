@@ -20,27 +20,30 @@
     ['stampWidth','縁の太さ',3,19,'stamp-sliders'],
     ['stampTooth','ギザギザの大きさ',1,5,'stamp-sliders'],
     ['stampRound','角の丸み',0,8,'stamp-sliders'],
-    ['stampOpacity','影の強さ',0,100,'stamp-shadow-wrap']
+    ['stampOpacity','影の強さ',0,100,'stamp-shadow-wrap'],
+    ['signatureSize','サインの大きさ',3,100,'signature-sliders'],
+    ['signatureX','左右の位置',0,100,'signature-sliders'],
+    ['signatureY','上下の位置',0,100,'signature-sliders']
   ];
-  const key='kamiiro:settings:1', angles=[-20,20], geometry=()=>({turn:0,angle:0,crop:E.full()});
-  const blank=()=>({...Object.fromEntries(controls.map(([name])=>[name,0])),strength:70,border:0,stampWidth:9,stampTooth:2.5,stampRound:0.5,stampOpacity:50,stampEnabled:false,stampShadow:false,stampColor:'white',stampCustom:'#718c84',preset:'manual',ratio:'original',size:'3200',format:'png',quality:'0.95',...geometry()});
-  const encodeSettings=s=>Object.fromEntries([...controls.map(([name])=>name),'preset','ratio','size','format','quality','stampEnabled','stampShadow','stampColor','stampCustom'].map(name=>[name,s[name]]));
+  const key='kamiiro:settings:1', signatureKey='kamiiro:signature:1', angles=[-20,20], geometry=()=>({turn:0,angle:0,crop:E.full()});
+  const blank=()=>({...Object.fromEntries(controls.map(([name])=>[name,0])),strength:70,border:0,signatureEnabled:false,signatureSize:24,signatureX:94,signatureY:94,stampWidth:9,stampTooth:2.5,stampRound:0.5,stampOpacity:50,stampEnabled:false,stampShadow:false,stampColor:'white',stampCustom:'#718c84',preset:'manual',ratio:'original',size:'3200',format:'png',quality:'0.95',...geometry()});
+  const encodeSettings=s=>Object.fromEntries([...controls.map(([name])=>name),'preset','ratio','size','format','quality','stampEnabled','stampShadow','stampColor','stampCustom','signatureEnabled'].map(name=>[name,s[name]]));
   const canvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
   const ctx=c=>c.getContext('2d',{willReadFrequently:true});
   const clone=value=>JSON.parse(JSON.stringify(value));
   const handles=[...document.querySelectorAll('.handle')];
   const stampColors=[...document.querySelectorAll('[data-stamp-color]')];
-  const tabs=['crop','filter','stamp'];
+  const tabs=['crop','filter','stamp','signature'];
   const views=[...document.querySelectorAll('[data-view]')];
   let source=null, filename='', settings=blank(), stack=[], step=0, view='after', corners=false, rectangle=true, activeTab='crop';
-  let zoom=1;
+  let zoom=1,signature=null,signatureRequest=0,previewFrame=null;
   let geometricCache, rendered, renderQueue, loadNumber=0, activeDownload=null, saving=false;
   const message=text=>{$('status').textContent=text};
   function schedule(){
     clearTimeout(renderQueue);
     renderQueue=setTimeout(draw,45);
   }
-  const unit=name=>name==='strength'||name==='border'||name.startsWith('stamp')?'%':'';
+  const unit=name=>name==='strength'||name==='border'||(name.startsWith('stamp')||name.startsWith('signature'))?'%':'';
   function commit(){
     const old=stack[step];
     if(old&&JSON.stringify(old)===JSON.stringify(settings))return;
@@ -80,7 +83,7 @@
       const stored=JSON.parse(localStorage.getItem(key));
       if(!stored||typeof stored!=='object')return next;
       for(const [name,,min,max] of controls)if(Number.isFinite(stored[name]))next[name]=E.clamp(stored[name],min,max);
-      for(const name of ['stampEnabled','stampShadow'])if(typeof stored[name]==='boolean')next[name]=stored[name];
+      for(const name of ['stampEnabled','stampShadow','signatureEnabled'])if(typeof stored[name]==='boolean')next[name]=stored[name];
       if(['white','auto','custom'].includes(stored.stampColor))next.stampColor=stored.stampColor;
       if(/^#[0-9a-f]{6}$/i.test(stored.stampCustom))next.stampCustom=stored.stampCustom;
       if(presetButtons.has(stored.preset))next.preset=stored.preset;
@@ -88,7 +91,7 @@
       if(replacement){
         next.preset=replacement;
         for(const [name] of controls){
-          if(!['strength','border'].includes(name)&&!name.startsWith('stamp'))next[name]=presets[replacement][name]||0;
+          if(!['strength','border'].includes(name)&&!name.startsWith('stamp')&&!name.startsWith('signature'))next[name]=presets[replacement][name]||0;
         }
       }
       for(const name of ['ratio','size','format','quality']){
@@ -105,6 +108,12 @@
     for(const [id,button] of presetButtons)button.setAttribute('aria-pressed',String(id===settings.preset));
     $('preset-current').textContent='適用中：'+(presets[settings.preset]?.label||'補正なし');
     $('angle-value').value=settings.angle+'°';
+    const showSignature=!!signature&&settings.signatureEnabled;
+    $('signature-options').hidden=!signature;
+    $('signature-controls').hidden=!showSignature;
+    $('signature-toggle').textContent=showSignature?'重ねない':'重ねる';
+    $('signature-toggle').setAttribute('aria-pressed',String(showSignature));
+    $('left').disabled=$('right').disabled=!source;
     const stamp=settings.stampEnabled;
     $('stamp-toggle').setAttribute('aria-pressed',String(stamp));
     $('stamp-toggle').textContent=stamp?'切手を外す':'切手を付ける';
@@ -144,9 +153,10 @@
   function load(image,name){
     forgetDownload();source=fit(image,3200);filename=name;geometricCache=null;
     settings=readSettings();$('stamp-details').open=false;stack=[clone(settings)];step=0;view='after';corners=true;rectangle=true;activeTab='crop';
+    $('change-photo').append($('photo-picker'));$('photo-picker-text').textContent='画像を変更';
     $('file-name').textContent=name;$('editor').disabled=false;$('empty').hidden=true;$('image-box').hidden=false;
     zoom=1;$('edit-tabs').hidden=false;$('crop-tools').disabled=false;views.forEach(b=>b.disabled=false);
-    update();schedule();message('写真全体を使う場合も「この範囲で加工する」で進めます。');
+    update();schedule();message('写真全体を使う場合も「切り抜く」で進めます。');
   }
   async function open(file){
     if(!file)return;
@@ -216,13 +226,32 @@
     return settings.stampEnabled?S.layout(w,h,settings,max):E.frame(w,h,settings.ratio,settings.border,max);
   }
   function compose(output,image,max,color){
-    if(settings.stampEnabled)return S.draw(output,image,layout(image.width,image.height,max),color||stampColor(image));
-    const f=E.frame(image.width,image.height,settings.ratio,settings.border,max),draw=ctx(output);
+    const f=layout(image.width,image.height,max);
+    if(settings.stampEnabled)return S.draw(output,image,f,color||stampColor(image));
     output.width=f.w;output.height=f.h;
+    const draw=ctx(output);
     draw.fillStyle='#fff';draw.fillRect(0,0,f.w,f.h);
     draw.imageSmoothingQuality='high';
     draw.drawImage(image,Math.floor((f.w-f.iw)/2),Math.floor((f.h-f.ih)/2),f.iw,f.ih);
     return f;
+  }
+  function signatureBox(f){
+    if(!signature||!settings.signatureEnabled)return null;
+    const width=signature.width,height=signature.height;
+    const scale=Math.min(f.iw*settings.signatureSize/100/width,f.ih/height);
+    const w=width*scale,h=height*scale;
+    return {w,h,x:(f.w-f.iw)/2+(f.iw-w)*settings.signatureX/100,y:(f.h-f.ih)/2+(f.ih-h)*settings.signatureY/100};
+  }
+  function drawSignature(output,frame){
+    const mark=signatureBox(frame);
+    if(mark)ctx(output).drawImage(signature,mark.x,mark.y,mark.w,mark.h);
+  }
+  function signatureOverlay(){
+    const handle=$('signature-handle'),f=previewFrame,mark=f&&signatureBox(f);
+    handle.hidden=!(activeTab==='signature'&&mark);
+    if(handle.hidden)return;
+    handle.style.left=mark.x/f.w*100+'%';handle.style.top=mark.y/f.h*100+'%';
+    handle.style.width=mark.w/f.w*100+'%';handle.style.height=mark.h/f.h*100+'%';
   }
   function showRaw(output,image){
     output.width=image.width;output.height=image.height;
@@ -272,6 +301,7 @@
   function draw(){
     if(!source)return;
     try{
+      previewFrame=null;
       const output=$('after'),before=$('before'),split=!corners&&view==='split';
       $('image-box').classList.toggle('transparent',settings.stampEnabled&&!corners&&view!=='before');
       before.hidden=!split;$('divider').hidden=!split;$('split-control').hidden=!split;$('corners').hidden=!corners;
@@ -282,11 +312,11 @@
         const image=renderImage(previewMax,true);
         const max=Math.min(previewMax,Number(settings.size));
         const color=settings.stampEnabled?stampColor(image):null;
-        compose(output,image,max,color);
+        previewFrame=compose(output,image,max,color);drawSignature(output,previewFrame);
         if(split){compose(before,renderImage(previewMax,false),max,color);updateSplit()}
       }
       if(corners)drawCorners();
-      fitDisplay();
+      fitDisplay();signatureOverlay();
       const rad=(settings.turn*90+settings.angle)*Math.PI/180,c=Math.abs(Math.cos(rad)),s=Math.abs(Math.sin(rad));
       const [w,h]=E.dimensions(settings.crop,source.width*c+source.height*s,source.width*s+source.height*c);
       const frame=layout(w,h,Number(settings.size));
@@ -302,7 +332,7 @@
   $('split').oninput=updateSplit;
   window.addEventListener('resize',fitDisplay);
   function applyPreset(name){
-    for(const [control] of controls)if(!['strength','border'].includes(control)&&!control.startsWith('stamp'))settings[control]=presets[name]?.[control]||0;
+    for(const [control] of controls)if(!['strength','border'].includes(control)&&!control.startsWith('stamp')&&!control.startsWith('signature'))settings[control]=presets[name]?.[control]||0;
     if(!settings.strength)settings.strength=70;
     settings.preset=name;commit();showView('after');
     message('');
@@ -321,6 +351,8 @@
   };
   $('angle').onchange=()=>{commit();message('傾きを変更しました。必要なら四隅を合わせ直してください。')};
   function rotate(turn){
+    if(!source||saving)return;
+    if(view==='before')view='after';
     settings.turn=(settings.turn+turn+4)%4;
     settings.crop=turn>0?[settings.crop[3],settings.crop[0],settings.crop[1],settings.crop[2]].map(([x,y])=>[1-y,x]):
       [settings.crop[1],settings.crop[2],settings.crop[3],settings.crop[0]].map(([x,y])=>[y,1-x]);
@@ -458,7 +490,7 @@
   $('reset').onclick=()=>{settings=blank();rectangle=true;commit();selectTab('filter');message('元の写真に戻しました。')};
   $('save').onclick=async()=>{
     if(!source||!rendered||saving)return;
-    saving=true;$('editor').disabled=true;$('crop-tools').disabled=true;
+    saving=true;$('editor').disabled=true;$('crop-tools').disabled=true;$('left').disabled=$('right').disabled=true;
     const format=settings.stampEnabled?'png':settings.format;
     const token=loadNumber,mime='image/'+format,quality=Number(settings.quality);
     const suffix=format==='jpeg'?'jpg':'png';
@@ -469,7 +501,7 @@
       if(token!==loadNumber)return;
       const max=Number(settings.size),output=canvas(1,1);
       const image=renderImage(max,true,false);
-      compose(output,image,max);image.width=0;image.height=0;
+      drawSignature(output,compose(output,image,max));image.width=0;image.height=0;
       const blob=await new Promise(resolve=>output.toBlob(resolve,mime,quality));
       if(!blob||blob.type!==mime)throw Error('encoding');
       if(token!==loadNumber)return;
@@ -478,7 +510,7 @@
       message('ダウンロードを開始しました。保存先はブラウザや「ファイル」アプリで確認できます。');
       geometricCache=null;
     }catch{message('保存用の画像を作れませんでした。長辺を短くして再試行してください。')}
-    finally{saving=false;$('editor').disabled=!source;$('crop-tools').disabled=!source}
+    finally{saving=false;$('editor').disabled=!source;$('crop-tools').disabled=!source;$('left').disabled=$('right').disabled=!source}
   };
   $('example').onclick=()=>{
     ++loadNumber;
@@ -488,6 +520,65 @@
     sample.onerror=()=>message('サンプルを開けませんでした。');
     sample.src='./sample.jpg';
   };
+  const signatureStatus=text=>{$('signature-status').textContent=text};
+  function restoreSignature(){
+    try{
+      const saved=localStorage.getItem(signatureKey);
+      if(!saved?.startsWith('data:image/png;base64,'))return;
+      const image=new Image(), token=signatureRequest;
+      image.onload=()=>{
+        if(token!==signatureRequest)return;
+        signature=fit(image,640);signatureStatus('記憶済みのサインを使えます。');update();schedule();
+      };
+      image.src=saved;
+    }catch{}
+  }
+  $('signature-file').onchange=async event=>{
+    const file=event.target.files[0];event.target.value='';
+    if(!file)return;
+    if(file.size>20*1024*1024){signatureStatus('20MB以下の画像を選んでください。');return}
+    const token=++signatureRequest,url=URL.createObjectURL(file);
+    try{
+      const image=new Image();
+      await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src=url});
+      if(token!==signatureRequest)return;
+      signature=fit(image,640);settings.signatureEnabled=true;
+      try{
+        localStorage.setItem(signatureKey,signature.toDataURL('image/png'));
+        signatureStatus('サイン画像をこのブラウザに記憶しました。');
+      }catch{signatureStatus('端末に記憶できませんでした。開いている間は使えます。')}
+      commit();showView('after');
+    }catch{signatureStatus('サイン画像を開けませんでした。')}
+    finally{URL.revokeObjectURL(url)}
+  };
+  $('signature-toggle').onclick=()=>{
+    settings.signatureEnabled=!settings.signatureEnabled;commit();showView('after');
+  };
+  $('signature-forget').onclick=()=>{
+    try{localStorage.removeItem(signatureKey)}
+    catch{signatureStatus('記憶済みのサインを消せませんでした。');return}
+    ++signatureRequest;signature=null;settings.signatureEnabled=false;commit();showView('after');
+    signatureStatus('記憶済みのサインを外しました。');
+  };
+  const markHandle=$('signature-handle');
+  let markDrag=null;
+  markHandle.onpointerdown=event=>{
+    if(saving||pinch||!previewFrame||!signature)return;
+    markDrag={id:event.pointerId,x:event.clientX,y:event.clientY,sx:settings.signatureX,sy:settings.signatureY};
+    markHandle.setPointerCapture(event.pointerId);
+  };
+  markHandle.onpointermove=event=>{
+    if(pinch||!markDrag||event.pointerId!==markDrag.id||!previewFrame)return;
+    const f=previewFrame,mark=signatureBox(f),rect=$('image-box').getBoundingClientRect();
+    if(!mark)return;
+    settings.signatureX=Math.round(E.clamp(markDrag.sx+(event.clientX-markDrag.x)/rect.width*f.w/Math.max(1,f.iw-mark.w)*100,0,100));
+    settings.signatureY=Math.round(E.clamp(markDrag.sy+(event.clientY-markDrag.y)/rect.height*f.h/Math.max(1,f.ih-mark.h)*100,0,100));
+    update();signatureOverlay();schedule();
+  };
+  markHandle.onpointerup=markHandle.onpointercancel=event=>{
+    if(event.pointerId===markDrag?.id){markDrag=null;commit()}
+  };
+  restoreSignature();
   update();
   if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
 })();
