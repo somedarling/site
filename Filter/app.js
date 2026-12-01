@@ -434,6 +434,7 @@
     }))return;
     const xs=crop.map(([x])=>x),ys=crop.map(([,y])=>y);
     drag={id:event.pointerId,start,previous:crop,limits:[-Math.min(...xs),1-Math.max(...xs),-Math.min(...ys),1-Math.max(...ys)]};
+    if(event.cancelable)event.preventDefault();
     grid.setPointerCapture(event.pointerId);
   };
   function moveFrame(event){
@@ -447,9 +448,9 @@
     if(drag?.id!==event.pointerId)return;
     moveFrame(event);drag=null;commit();
   };
-  grid.onpointercancel=()=>{
-    if(!drag)return;
-    settings.crop=drag.previous;drag=null;drawCorners();
+  grid.onpointercancel=grid.onlostpointercapture=event=>{
+    if(drag?.id!==event.pointerId)return;
+    drag=null;commit();
   };
   function moveCorner(i,x,y){
     if(saving)return;
@@ -615,5 +616,5 @@
   };
   restoreSignature();
   update();
-  if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{});
 })();
