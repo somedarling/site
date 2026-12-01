@@ -25,7 +25,7 @@
     ['stampOpacity','影の強さ',0,100,'stamp-shadow-wrap']
   ];
   const key='kamiiro:settings:1', angles=[-20,20], geometry=()=>({turn:0,angle:0,crop:E.full()});
-  const blank=()=>({...Object.fromEntries(controls.map(([name])=>[name,0])),strength:70,border:0,stampWidth:9,stampTooth:3,stampRound:1,stampOpacity:50,stampEnabled:false,stampShadow:false,stampColor:'white',stampCustom:'#718c84',preset:'manual',ratio:'original',size:'3200',format:'png',quality:'0.95',...geometry()});
+  const blank=()=>({...Object.fromEntries(controls.map(([name])=>[name,0])),strength:70,border:0,stampWidth:9,stampTooth:2.5,stampRound:0.5,stampOpacity:50,stampEnabled:false,stampShadow:false,stampColor:'white',stampCustom:'#718c84',preset:'manual',ratio:'original',size:'3200',format:'png',quality:'0.95',...geometry()});
   const encodeSettings=s=>Object.fromEntries([...controls.map(([name])=>name),'preset','ratio','size','format','quality','stampEnabled','stampShadow','stampColor','stampCustom'].map(name=>[name,s[name]]));
   const canvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
   const ctx=c=>c.getContext('2d',{willReadFrequently:true});
@@ -57,7 +57,7 @@
   for(const [name,label,min,max,parent] of controls){
     const wrap=document.createElement('label'),range=document.createElement('input'),value=document.createElement('output');
     wrap.className='control';wrap.append(label,value,range);
-    range.type='range';range.id=name;range.min=min;range.max=max;range.step=1;
+    range.type='range';range.id=name;range.min=min;range.max=max;range.step=name==='stampTooth'||name==='stampRound'?0.5:1;
     value.id=name+'-value';value.htmlFor=name;
     $(parent).append(wrap);
     range.oninput=()=>{
@@ -102,6 +102,7 @@
     $('stamp-toggle').setAttribute('aria-pressed',String(stamp));
     $('stamp-toggle').textContent=stamp?'切手を外す':'切手を付ける';
     $('stamp-options').hidden=!stamp;
+    if(!stamp)$('stamp-details').open=false;
     $('stamp-shadow').setAttribute('aria-pressed',String(settings.stampShadow));
     $('stamp-shadow').textContent=settings.stampShadow?'影あり':'影なし';
     $('stamp-shadow-wrap').hidden=!settings.stampShadow;
@@ -125,7 +126,7 @@
   }
   function load(image,name){
     forgetDownload();source=fit(image,3200);filename=name;geometricCache=null;
-    settings=readSettings();stack=[clone(settings)];step=0;view='after';corners=false;
+    settings=readSettings();$('stamp-details').open=false;stack=[clone(settings)];step=0;view='after';corners=false;
     $('file-name').textContent=name;$('editor').disabled=false;$('empty').hidden=true;$('image-box').hidden=false;
     $('zoom').disabled=false;$('zoom').value='1';views.forEach(b=>b.disabled=false);
     update();schedule();message('プリセットやスライダーで調整できます。');

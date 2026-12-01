@@ -20,8 +20,8 @@ const PaperStamp=(()=>{
   }
   function outline(ctx,x,y,w,h,corner,r){
     function edge(x,y,dx,dy,length,angle){
-      const guard=Math.max(corner+r,r*2);
-      const count=r>=.45?Math.floor((length-2*guard)/(r*3.25))+1:0;
+      const guard=Math.max(corner+r*1.45,r*3.8);
+      const count=r>=.45?Math.floor((length-2*guard)/(r*3.3))+1:0;
       if(count>0){
         const step=count===1?0:(length-2*guard)/(count-1);
         for(let i=0;i<count;i++){
