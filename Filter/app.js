@@ -2,14 +2,12 @@
 (() => {
   const $=id=>document.getElementById(id), E=PaperEngine,S=PaperStamp;
   const presets={
-    natural:{label:'ナチュラル補正',brightness:9,contrast:5,balance:40,shadow:30,whiten:15,saturation:5,sharp:8},
-    line:{label:'線画くっきり',brightness:7,contrast:27,balance:40,whiten:20,shadow:20,sharp:30,noise:8},
-    copic:{label:'コピック向け',brightness:9,contrast:11,balance:45,shadow:28,whiten:16,saturation:14,sharp:9},
-    watercolor:{label:'水彩向け',brightness:7,contrast:0,balance:27,shadow:20,whiten:9,saturation:2,sharp:3},
-    pastel:{label:'クレパス向け',brightness:7,contrast:9,balance:25,shadow:19,whiten:8,saturation:9,sharp:9},
-    pencil:{label:'色鉛筆向け',brightness:8,contrast:9,balance:35,shadow:24,whiten:11,saturation:6,sharp:18,noise:6},
-    soft:{label:'ふんわり明るめ',brightness:19,contrast:-10,balance:30,shadow:32,whiten:16,saturation:-4,noise:10},
-    social:{label:'投稿向けはっきり',brightness:12,contrast:20,balance:40,shadow:28,whiten:20,saturation:15,sharp:20}
+    natural:{label:'ナチュラル補正',brightness:19,contrast:5,balance:40,shadow:30,whiten:15,saturation:5,sharp:8},
+    line:{label:'線画・投稿くっきり',brightness:24,contrast:24,balance:40,whiten:20,shadow:25,saturation:10,sharp:25,noise:6},
+    copic:{label:'コピック向け',brightness:20,contrast:11,balance:45,shadow:28,whiten:16,saturation:14,sharp:9},
+    watercolor:{label:'水彩向け',brightness:16,contrast:0,balance:27,shadow:20,whiten:9,saturation:2,sharp:3},
+    pencil:{label:'色鉛筆向け',brightness:17,contrast:9,balance:35,shadow:24,whiten:11,saturation:6,sharp:18,noise:6},
+    soft:{label:'ふんわり明るめ',brightness:30,contrast:-10,balance:30,shadow:32,whiten:16,saturation:-4,noise:10},
   };
   const controls=[
     ['strength','補正の強さ',0,100,'strength-wrap'],
@@ -33,7 +31,7 @@
   const handles=[...document.querySelectorAll('.handle')];
   const stampColors=[...document.querySelectorAll('[data-stamp-color]')];
   const views=[...document.querySelectorAll('[data-view]')];
-  let source=null, filename='', settings=blank(), stack=[], step=0, view='after', corners=false;
+  let source=null, filename='', settings=blank(), stack=[], step=0, view='after', corners=false, rectangle=true;
   let geometricCache, rendered, renderQueue, loadNumber=0, activeDownload=null, saving=false;
   const message=text=>{$('status').textContent=text};
   function schedule(){
@@ -84,6 +82,13 @@
       if(['white','auto','custom'].includes(stored.stampColor))next.stampColor=stored.stampColor;
       if(/^#[0-9a-f]{6}$/i.test(stored.stampCustom))next.stampCustom=stored.stampCustom;
       if(presetButtons.has(stored.preset))next.preset=stored.preset;
+      const replacement=stored.preset==='pastel'?'natural':stored.preset==='social'?'line':null;
+      if(replacement){
+        next.preset=replacement;
+        for(const [name] of controls){
+          if(!['strength','border'].includes(name)&&!name.startsWith('stamp'))next[name]=presets[replacement][name]||0;
+        }
+      }
       for(const name of ['ratio','size','format','quality']){
         if([...$(name).options].some(o=>o.value===stored[name]))next[name]=stored[name];
       }
@@ -113,9 +118,13 @@
     $('save').textContent=stamp?'透過PNGを保存':'画像を保存';
     $('quality-wrap').hidden=stamp||settings.format!=='jpeg';
     $('undo').disabled=step===0;$('redo').disabled=step===stack.length-1;
-    $('edit-corners').setAttribute('aria-pressed',String(corners));
-    $('edit-corners').textContent=corners?'四隅を確定':'四隅を合わせる';
+    $('edit-corners').setAttribute('aria-pressed',String(corners&&!rectangle));
+    $('crop-rectangle').setAttribute('aria-pressed',String(corners&&rectangle));
     $('crop-hint').hidden=!corners;
+    $('crop-hint').textContent=rectangle?'写真の上をなぞって四角い枠を作ります。角を動かして微調整できます。':'紙の角に番号を合わせてください。';
+    $('crop-done').hidden=!corners;
+    $('clear-crop').hidden=!corners;
+    $('grid').classList.toggle('marquee',corners&&rectangle);
     for(const button of views)button.setAttribute('aria-pressed',String(!corners&&button.dataset.view===view));
   }
   function fit(image,max){
@@ -126,10 +135,10 @@
   }
   function load(image,name){
     forgetDownload();source=fit(image,3200);filename=name;geometricCache=null;
-    settings=readSettings();$('stamp-details').open=false;stack=[clone(settings)];step=0;view='after';corners=false;
+    settings=readSettings();$('stamp-details').open=false;stack=[clone(settings)];step=0;view='after';corners=true;rectangle=true;
     $('file-name').textContent=name;$('editor').disabled=false;$('empty').hidden=true;$('image-box').hidden=false;
-    $('zoom').disabled=false;$('zoom').value='1';views.forEach(b=>b.disabled=false);
-    update();schedule();message('プリセットやスライダーで調整できます。');
+    $('zoom').disabled=false;$('crop-tools').hidden=false;$('crop-tools').disabled=false;$('zoom').value='1';views.forEach(b=>b.disabled=false);
+    update();schedule();message('写真全体を使う場合も「この範囲で加工する」で進めます。');
   }
   async function open(file){
     if(!file)return;
@@ -231,6 +240,10 @@
       if(i===0)draw.moveTo(x*image.width,y*image.height);else draw.lineTo(x*image.width,y*image.height);
       handles[i].style.left=x*100+'%';handles[i].style.top=y*100+'%';
     });
+    draw.closePath();
+    draw.save();draw.fillStyle='rgba(26,34,31,.43)';draw.rect(0,0,image.width,image.height);draw.fill('evenodd');draw.restore();
+    draw.beginPath();
+    settings.crop.forEach(([x,y],i)=>{if(i===0)draw.moveTo(x*image.width,y*image.height);else draw.lineTo(x*image.width,y*image.height)});
     draw.closePath();draw.stroke();
   }
   function draw(){
@@ -288,18 +301,65 @@
     commit();schedule();
   }
   $('left').onclick=()=>rotate(-1);$('right').onclick=()=>rotate(1);
-  $('edit-corners').onclick=()=>{corners=!corners;view='after';update();schedule()};
+  function beginCrop(asRectangle){
+    if(!source)return;
+    if(asRectangle){
+      const xs=settings.crop.map(point=>point[0]),ys=settings.crop.map(point=>point[1]);
+      settings.crop=box(Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys));
+      commit();
+    }
+    rectangle=asRectangle;corners=true;view='after';update();schedule();message('');
+  }
+  $('crop-rectangle').onclick=()=>beginCrop(true);
+  $('edit-corners').onclick=()=>beginCrop(false);
+  $('crop-done').onclick=()=>{commit();showView('after');message('切り抜き範囲を確定しました。プリセットを選んで調整できます。')};
   $('clear-crop').onclick=()=>{settings.crop=E.full();commit();schedule()};
   $('detect').onclick=()=>{
     const image=rotated(180),data=ctx(image).getImageData(0,0,image.width,image.height);
     const crop=E.detect(data.data,image.width,image.height);
     if(!crop){message('紙の境目を見つけられませんでした。「四隅を合わせる」で調整できます。');return}
-    settings.crop=crop;corners=true;commit();schedule();
+    settings.crop=crop;corners=true;rectangle=false;commit();schedule();
     message('紙の候補に四隅を合わせました。位置を確認して確定できます。');
   };
+  function box(x1,y1,x2,y2){
+    const l=Math.min(x1,x2),r=Math.max(x1,x2),t=Math.min(y1,y2),b=Math.max(y1,y2);
+    return [[l,t],[r,t],[r,b],[l,b]];
+  }
+  function point(event){
+    const rect=$('grid').getBoundingClientRect();
+    return [E.clamp((event.clientX-rect.left)/rect.width,0,1),E.clamp((event.clientY-rect.top)/rect.height,0,1)];
+  }
+  const grid=$('grid');
+  let drag=null;
+  grid.onpointerdown=event=>{
+    if(saving||!corners||!rectangle||drag||event.button!==0)return;
+    drag={id:event.pointerId,start:point(event),previous:settings.crop};
+    grid.setPointerCapture(event.pointerId);
+  };
+  function drawRange(event){
+    const crop=box(...drag.start,...point(event));
+    if(!E.valid(crop))return;
+    settings.crop=crop;drawCorners();
+  }
+  grid.onpointermove=event=>{if(drag?.id===event.pointerId)drawRange(event)};
+  grid.onpointerup=event=>{
+    if(drag?.id!==event.pointerId)return;
+    drawRange(event);drag=null;commit();
+  };
+  grid.onpointercancel=()=>{
+    if(!drag)return;
+    settings.crop=drag.previous;drag=null;drawCorners();
+  };
   function moveCorner(i,x,y){
-    const crop=clone(settings.crop);
-    crop[i]=[E.clamp(x,0,1),E.clamp(y,0,1)];
+    if(saving)return;
+    let crop=clone(settings.crop);
+    x=E.clamp(x,0,1);y=E.clamp(y,0,1);
+    if(rectangle){
+      const [opX,opY]=crop[(i+2)%4];
+      const left=i===0||i===3,top=i<2;
+      if((left?opX-x:x-opX)<.055||(top?opY-y:y-opY)<.055)return;
+      crop=box(x,y,opX,opY);
+    }else crop[i]=[x,y];
     if(!E.valid(crop))return;
     settings.crop=crop;drawCorners();
   }
@@ -328,6 +388,7 @@
   function restore(to){
     if(!stack[to])return;
     step=to;settings=clone(stack[step]);forgetDownload();
+    if(corners&&rectangle){const [a,b,c,d]=settings.crop;rectangle=a[1]===b[1]&&b[0]===c[0]&&c[1]===d[1]&&d[0]===a[0]}
     try{localStorage.setItem(key,JSON.stringify(encodeSettings(settings)))}catch{}
     update();schedule();
   }
@@ -335,7 +396,7 @@
   $('reset').onclick=()=>{settings=blank();commit();showView('after');message('元の写真に戻しました。')};
   $('save').onclick=async()=>{
     if(!source||!rendered||saving)return;
-    saving=true;$('editor').disabled=true;
+    saving=true;$('editor').disabled=true;$('crop-tools').disabled=true;
     const format=settings.stampEnabled?'png':settings.format;
     const token=loadNumber,mime='image/'+format,quality=Number(settings.quality);
     const suffix=format==='jpeg'?'jpg':'png';
@@ -355,7 +416,7 @@
       message('ダウンロードを開始しました。保存先はブラウザや「ファイル」アプリで確認できます。');
       geometricCache=null;
     }catch{message('保存用の画像を作れませんでした。長辺を短くして再試行してください。')}
-    finally{saving=false;$('editor').disabled=!source}
+    finally{saving=false;$('editor').disabled=!source;$('crop-tools').disabled=!source}
   };
   $('example').onclick=()=>{
     ++loadNumber;
