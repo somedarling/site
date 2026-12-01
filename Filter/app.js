@@ -1,0 +1,321 @@
+'use strict';
+(() => {
+  const $=id=>document.getElementById(id), E=PaperEngine;
+  const presets={
+    natural:{label:'ナチュラル補正',brightness:9,contrast:5,balance:40,shadow:30,whiten:15,saturation:5,sharp:8},
+    line:{label:'線画くっきり',brightness:7,contrast:27,balance:40,whiten:20,shadow:20,sharp:30,noise:8},
+    copic:{label:'コピック向け',brightness:9,contrast:11,balance:45,shadow:28,whiten:16,saturation:14,sharp:9},
+    watercolor:{label:'水彩向け',brightness:7,contrast:0,balance:27,shadow:20,whiten:9,saturation:2,sharp:3},
+    pastel:{label:'クレパス向け',brightness:7,contrast:9,balance:25,shadow:19,whiten:8,saturation:9,sharp:9},
+    pencil:{label:'色鉛筆向け',brightness:8,contrast:9,balance:35,shadow:24,whiten:11,saturation:6,sharp:18,noise:6},
+    soft:{label:'ふんわり明るめ',brightness:19,contrast:-10,balance:30,shadow:32,whiten:16,saturation:-4,noise:10},
+    social:{label:'投稿向けはっきり',brightness:12,contrast:20,balance:40,shadow:28,whiten:20,saturation:15,sharp:20}
+  };
+  const controls=[
+    ['strength','補正の強さ',0,100,'strength-wrap'],
+    ['brightness','明るさ',-45,45,'color'],['contrast','コントラスト',-45,45,'color'],
+    ['balance','ホワイトバランス',0,100,'color'],['temperature','色温度（青 −／黄 ＋）',-50,50,'color'],
+    ['saturation','彩度',-45,45,'color'],
+    ['shadow','影を軽減',0,100,'texture'],['whiten','紙を明るく',0,100,'texture'],
+    ['sharp','シャープネス',0,65,'texture'],['noise','ノイズ軽減',0,70,'texture'],
+    ['border','白フチ',0,20,'border-wrap']
+  ];
+  const key='kamiiro:settings:1', angles=[-20,20], geometry=()=>({turn:0,angle:0,crop:E.full()});
+  const blank=()=>({...Object.fromEntries(controls.map(([name])=>[name,0])),strength:70,border:0,preset:'manual',ratio:'original',size:'3200',format:'png',quality:'0.95',...geometry()});
+  const encodeSettings=s=>Object.fromEntries([...controls.map(([name])=>name),'preset','ratio','size','format','quality'].map(name=>[name,s[name]]));
+  const canvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
+  const ctx=c=>c.getContext('2d',{willReadFrequently:true});
+  const clone=value=>JSON.parse(JSON.stringify(value));
+  const handles=[...document.querySelectorAll('.handle')];
+  const views=[...document.querySelectorAll('[data-view]')];
+  let source=null, filename='', settings=blank(), stack=[], step=0, view='after', corners=false;
+  let geometricCache, rendered, renderQueue, loadNumber=0, activeDownload=null, saving=false;
+  const message=text=>{$('status').textContent=text};
+  function schedule(){
+    clearTimeout(renderQueue);
+    renderQueue=setTimeout(draw,45);
+  }
+  function commit(){
+    const old=stack[step];
+    if(old&&JSON.stringify(old)===JSON.stringify(settings))return;
+    stack=[...stack.slice(0,step+1),clone(settings)].slice(-30);
+    step=stack.length-1;
+    try{localStorage.setItem(key,JSON.stringify(encodeSettings(settings)))}catch{}
+    forgetDownload();
+    update();
+  }
+  function forgetDownload(){
+    if(activeDownload)URL.revokeObjectURL(activeDownload);
+    activeDownload=null;$('download').hidden=true;$('download').removeAttribute('href');
+  }
+  for(const [name,label,min,max,parent] of controls){
+    const wrap=document.createElement('label'),range=document.createElement('input'),value=document.createElement('output');
+    wrap.className='control';wrap.append(label,value,range);
+    range.type='range';range.id=name;range.min=min;range.max=max;range.step=1;
+    value.id=name+'-value';value.htmlFor=name;
+    $(parent).append(wrap);
+    range.oninput=()=>{
+      settings[name]=Number(range.value);
+      value.value=range.value+(name==='strength'||name==='border'?'%':'');
+      schedule();
+    };
+    range.onchange=commit;
+  }
+  for(const [id,label] of [['manual','カスタム・補正なし'],...Object.entries(presets).map(([id,p])=>[id,p.label])]){
+    const option=document.createElement('option');option.value=id;option.textContent=label;$('preset').append(option);
+  }
+  function readSettings(){
+    const next=blank();
+    try{
+      const stored=JSON.parse(localStorage.getItem(key));
+      if(!stored||typeof stored!=='object')return next;
+      for(const [name,,min,max] of controls)if(Number.isFinite(stored[name]))next[name]=E.clamp(stored[name],min,max);
+      for(const name of ['ratio','size','format','quality','preset']){
+        if([...$(name).options].some(o=>o.value===stored[name]))next[name]=stored[name];
+      }
+    }catch{}
+    return next;
+  }
+  function update(){
+    for(const [name] of controls){
+      $(name).value=settings[name];$(name+'-value').value=settings[name]+(name==='strength'||name==='border'?'%':'');
+    }
+    for(const name of ['preset','ratio','size','format','quality','angle'])$(name).value=settings[name];
+    $('angle-value').value=settings.angle+'°';
+    $('quality-wrap').hidden=settings.format!=='jpeg';
+    $('undo').disabled=step===0;$('redo').disabled=step===stack.length-1;
+    $('edit-corners').setAttribute('aria-pressed',String(corners));
+    $('edit-corners').textContent=corners?'四隅を確定':'四隅を合わせる';
+    $('crop-hint').hidden=!corners;
+    for(const button of views)button.setAttribute('aria-pressed',String(!corners&&button.dataset.view===view));
+  }
+  function fit(image,max){
+    const w=image.naturalWidth||image.width,h=image.naturalHeight||image.height,s=Math.min(1,max/Math.max(w,h));
+    const result=canvas(Math.max(1,Math.round(w*s)),Math.max(1,Math.round(h*s)));
+    ctx(result).drawImage(image,0,0,result.width,result.height);
+    return result;
+  }
+  function load(image,name){
+    forgetDownload();source=fit(image,3200);filename=name;geometricCache=null;
+    settings=readSettings();stack=[clone(settings)];step=0;view='after';corners=false;
+    $('file-name').textContent=name;$('editor').disabled=false;$('empty').hidden=true;$('image-box').hidden=false;
+    $('zoom').disabled=false;$('zoom').value='1';views.forEach(b=>b.disabled=false);
+    update();schedule();message('プリセットやスライダーで調整できます。');
+  }
+  async function open(file){
+    if(!file)return;
+    if(file.size>40*1024*1024){message('40MB以下の写真を選んでください。');return}
+    const token=++loadNumber,url=URL.createObjectURL(file);
+    message('写真を読み込んでいます…');
+    try{
+      const image=new Image();
+      await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src=url});
+      if(token===loadNumber)load(image,file.name||'写真');
+    }catch{if(token===loadNumber)message('この画像を開けませんでした。JPEGまたはPNGに変換して試してください。')}
+    finally{URL.revokeObjectURL(url)}
+  }
+  $('photo').onchange=event=>{open(event.target.files[0]);event.target.value=''};
+  $('stage').ondragover=event=>{event.preventDefault();$('stage').classList.add('dragging')};
+  $('stage').ondragleave=()=>$('stage').classList.remove('dragging');
+  $('stage').ondrop=event=>{event.preventDefault();$('stage').classList.remove('dragging');open(event.dataTransfer.files[0])};
+
+  function rotated(max){
+    const angle=(settings.turn*90+settings.angle)*Math.PI/180,cos=Math.cos(angle),sin=Math.sin(angle);
+    const sw=source.width,sh=source.height;
+    const w=Math.abs(cos)*sw+Math.abs(sin)*sh,h=Math.abs(sin)*sw+Math.abs(cos)*sh;
+    const s=Math.min(1,max/Math.max(w,h)),image=canvas(Math.max(1,Math.round(w*s)),Math.max(1,Math.round(h*s)));
+    const draw=ctx(image);
+    draw.translate(image.width/2,image.height/2);draw.rotate(angle);
+    draw.drawImage(source,-sw*s/2,-sh*s/2,sw*s,sh*s);
+    return image;
+  }
+  function geometryFor(max,cache=true){
+    const signature=JSON.stringify([max,settings.angle,settings.turn,settings.crop]);
+    if(cache&&geometricCache?.signature===signature)return geometricCache;
+    const input=rotated(Math.min(max*1.28,3800));
+    const [width,height]=E.dimensions(settings.crop,input.width,input.height);
+    const scale=Math.min(1,max/Math.max(width,height));
+    const w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));
+    const image=canvas(w,h),draw=ctx(image);
+    if(JSON.stringify(settings.crop)===JSON.stringify(E.full())){
+      draw.drawImage(input,0,0,w,h);
+    }else{
+      const raw=ctx(input).getImageData(0,0,input.width,input.height),out=draw.createImageData(w,h);
+      E.warp(raw.data,input.width,input.height,out.data,w,h,settings.crop);
+      draw.putImageData(out,0,0);
+    }
+    input.width=0;input.height=0;
+    const raw=draw.getImageData(0,0,w,h);
+    const result={signature,image,raw,profile:E.paper(raw.data,w,h)};
+    if(cache)geometricCache=result;
+    return result;
+  }
+  function renderImage(max,corrected,keep=true){
+    const geometry=geometryFor(max,keep);
+    if(!corrected)return geometry.image;
+    const output=keep?canvas(geometry.image.width,geometry.image.height):geometry.image,draw=ctx(output);
+    const data=keep?draw.createImageData(output.width,output.height):geometry.raw;
+    if(keep)data.data.set(geometry.raw.data);
+    E.tone(data.data,output.width,output.height,settings,geometry.profile);
+    draw.putImageData(data,0,0);
+    return output;
+  }
+  function compose(output,image,max){
+    const f=E.frame(image.width,image.height,settings.ratio,settings.border,max),draw=ctx(output);
+    output.width=f.w;output.height=f.h;
+    draw.fillStyle='#fff';draw.fillRect(0,0,f.w,f.h);
+    draw.imageSmoothingQuality='high';
+    draw.drawImage(image,Math.floor((f.w-f.iw)/2),Math.floor((f.h-f.ih)/2),f.iw,f.ih);
+    return f;
+  }
+  function showRaw(output,image){
+    output.width=image.width;output.height=image.height;
+    ctx(output).drawImage(image,0,0);
+  }
+  function fitDisplay(){
+    const image=$('after'),stage=$('stage'),zoom=corners?1:Number($('zoom').value);
+    if(!image.width||!source)return;
+    const maxWidth=Math.max(1,stage.clientWidth-44),maxHeight=Math.max(180,Math.min(window.innerHeight*.58,590));
+    const width=Math.min(maxWidth,maxHeight*image.width/image.height,image.width);
+    $('image-box').style.width=Math.round(width*zoom)+'px';
+  }
+  function updateSplit(){
+    const value=$('split').value;
+    $('before').style.clipPath='inset(0 '+(100-value)+'% 0 0)';
+    $('divider').style.left=value+'%';
+  }
+  function drawCorners(){
+    const output=$('grid'),image=$('after'),draw=ctx(output);
+    output.width=image.width;output.height=image.height;
+    draw.strokeStyle='#fff';draw.lineWidth=Math.max(2,image.width*.004);draw.setLineDash([8,5]);draw.beginPath();
+    settings.crop.forEach(([x,y],i)=>{
+      if(i===0)draw.moveTo(x*image.width,y*image.height);else draw.lineTo(x*image.width,y*image.height);
+      handles[i].style.left=x*100+'%';handles[i].style.top=y*100+'%';
+    });
+    draw.closePath();draw.stroke();
+  }
+  function draw(){
+    if(!source)return;
+    try{
+      const output=$('after'),before=$('before'),split=!corners&&view==='split';
+      before.hidden=!split;$('divider').hidden=!split;$('split-control').hidden=!split;$('corners').hidden=!corners;
+      const previewMax=Math.min(1150,Math.max(650,Math.ceil($('stage').clientWidth*1.35)));
+      if(corners)showRaw(output,rotated(previewMax));
+      else if(view==='before')showRaw(output,fit(source,previewMax));
+      else{
+        const image=renderImage(previewMax,true);
+        compose(output,image,Math.min(previewMax,Number(settings.size)));
+        if(split){compose(before,renderImage(previewMax,false),Math.min(previewMax,Number(settings.size)));updateSplit()}
+      }
+      if(corners)drawCorners();
+      fitDisplay();
+      const rad=(settings.turn*90+settings.angle)*Math.PI/180,c=Math.abs(Math.cos(rad)),s=Math.abs(Math.sin(rad));
+      const [w,h]=E.dimensions(settings.crop,source.width*c+source.height*s,source.width*s+source.height*c);
+      const frame=E.frame(w,h,settings.ratio,settings.border,Number(settings.size));
+      $('dimensions').textContent='書き出し目安 '+frame.w+' × '+frame.h+' px';
+      rendered=true;
+    }catch{rendered=false;message('プレビューを作れませんでした。小さい写真で試してください。')}
+  }
+  const showView=mode=>{view=mode;corners=false;update();schedule()};
+  for(const button of views)button.onclick=()=>showView(button.dataset.view);
+  $('zoom').onchange=fitDisplay;$('split').oninput=updateSplit;
+  window.addEventListener('resize',fitDisplay);
+  function applyPreset(name){
+    for(const [control] of controls)if(!['strength','border'].includes(control))settings[control]=presets[name]?.[control]||0;
+    if(!settings.strength)settings.strength=70;
+    settings.preset=name;commit();showView('after');
+  }
+  $('preset').onchange=()=>applyPreset($('preset').value);
+  $('auto').onclick=()=>{applyPreset('natural');message('ナチュラル補正を適用しました。強さを調整できます。')};
+  for(const name of ['ratio','size','format','quality'])$(name).onchange=()=>{settings[name]=$(name).value;commit();showView('after')};
+  $('angle').oninput=()=>{
+    settings.angle=E.clamp(Number($('angle').value),...angles);
+    settings.crop=E.full();$('angle-value').value=settings.angle+'°';schedule();
+  };
+  $('angle').onchange=()=>{commit();message('傾きを変更しました。必要なら四隅を合わせ直してください。')};
+  function rotate(turn){
+    settings.turn=(settings.turn+turn+4)%4;
+    settings.crop=turn>0?[settings.crop[3],settings.crop[0],settings.crop[1],settings.crop[2]].map(([x,y])=>[1-y,x]):
+      [settings.crop[1],settings.crop[2],settings.crop[3],settings.crop[0]].map(([x,y])=>[y,1-x]);
+    commit();schedule();
+  }
+  $('left').onclick=()=>rotate(-1);$('right').onclick=()=>rotate(1);
+  $('edit-corners').onclick=()=>{corners=!corners;view='after';update();schedule()};
+  $('clear-crop').onclick=()=>{settings.crop=E.full();commit();schedule()};
+  $('detect').onclick=()=>{
+    const image=rotated(180),data=ctx(image).getImageData(0,0,image.width,image.height);
+    const crop=E.detect(data.data,image.width,image.height);
+    if(!crop){message('紙の境目を見つけられませんでした。「四隅を合わせる」で調整できます。');return}
+    settings.crop=crop;corners=true;commit();schedule();
+    message('紙の候補に四隅を合わせました。位置を確認して確定できます。');
+  };
+  function moveCorner(i,x,y){
+    const crop=clone(settings.crop);
+    crop[i]=[E.clamp(x,0,1),E.clamp(y,0,1)];
+    if(!E.valid(crop))return;
+    settings.crop=crop;drawCorners();
+  }
+  for(const [i,handle] of handles.entries()){
+    let pointer=null;
+    handle.onpointerdown=event=>{
+      pointer=event.pointerId;handle.setPointerCapture(pointer);
+    };
+    handle.onpointermove=event=>{
+      if(event.pointerId!==pointer)return;
+      const rect=$('grid').getBoundingClientRect();
+      moveCorner(i,(event.clientX-rect.left)/rect.width,(event.clientY-rect.top)/rect.height);
+    };
+    handle.onpointerup=handle.onpointercancel=event=>{
+      if(event.pointerId!==pointer)return;
+      pointer=null;commit();
+    };
+    handle.onkeydown=event=>{
+      const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[event.key];
+      if(!d)return;
+      event.preventDefault();
+      const [x,y]=settings.crop[i],m=event.shiftKey?.025:.006;
+      moveCorner(i,x+d[0]*m,y+d[1]*m);commit();
+    };
+  }
+  function restore(to){
+    if(!stack[to])return;
+    step=to;settings=clone(stack[step]);forgetDownload();
+    try{localStorage.setItem(key,JSON.stringify(encodeSettings(settings)))}catch{}
+    update();schedule();
+  }
+  $('undo').onclick=()=>restore(step-1);$('redo').onclick=()=>restore(step+1);
+  $('reset').onclick=()=>{settings=blank();commit();showView('after');message('元の写真に戻しました。')};
+  $('save').onclick=async()=>{
+    if(!source||!rendered||saving)return;
+    saving=true;$('editor').disabled=true;
+    const token=loadNumber,mime='image/'+settings.format,quality=Number(settings.quality);
+    const suffix=settings.format==='jpeg'?'jpg':'png';
+    const name=filename.replace(/\.[^.]+$/,'')+'-補正.'+suffix;
+    message('保存用の画像を作成しています…');
+    try{
+      await new Promise(resolve=>setTimeout(resolve,30));
+      if(token!==loadNumber)return;
+      const max=Number(settings.size),output=canvas(1,1);
+      const image=renderImage(max,true,false);
+      compose(output,image,max);image.width=0;image.height=0;
+      const blob=await new Promise(resolve=>output.toBlob(resolve,mime,quality));
+      if(!blob||blob.type!==mime)throw Error('encoding');
+      if(token!==loadNumber)return;
+      forgetDownload();activeDownload=URL.createObjectURL(blob);
+      const link=$('download');link.href=activeDownload;link.download=name;link.hidden=false;link.click();
+      message('ダウンロードを開始しました。保存先はブラウザや「ファイル」アプリで確認できます。');
+      geometricCache=null;
+    }catch{message('保存用の画像を作れませんでした。長辺を短くして再試行してください。')}
+    finally{saving=false;$('editor').disabled=!source}
+  };
+  $('example').onclick=()=>{
+    ++loadNumber;
+    const sample=new Image();
+    const token=loadNumber;
+    sample.onload=()=>{if(token===loadNumber)load(sample,'サンプル・葉っぱの習作.jpg')};
+    sample.onerror=()=>message('サンプルを開けませんでした。');
+    sample.src='./sample.jpg';
+  };
+  update();
+  if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
+})();
