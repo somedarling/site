@@ -207,9 +207,10 @@
       E.warp(raw.data,input.width,input.height,out.data,w,h,settings.crop);
       draw.putImageData(out,0,0);
     }
+    const grainScale=E.clamp(Math.max(input.width,input.height)/Math.max(width,height),1,2.2);
     input.width=0;input.height=0;
     const raw=draw.getImageData(0,0,w,h);
-    const result={signature,image,raw,profile:E.paper(raw.data,w,h)};
+    const result={signature,image,raw,grainScale,profile:E.paper(raw.data,w,h)};
     if(cache)geometricCache=result;
     return result;
   }
@@ -219,7 +220,7 @@
     const output=keep?canvas(geometry.image.width,geometry.image.height):geometry.image,draw=ctx(output);
     const data=keep?draw.createImageData(output.width,output.height):geometry.raw;
     if(keep)data.data.set(geometry.raw.data);
-    E.tone(data.data,output.width,output.height,settings,geometry.profile);
+    E.tone(data.data,output.width,output.height,settings,geometry.profile,geometry.grainScale);
     draw.putImageData(data,0,0);
     return output;
   }
