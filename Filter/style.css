@@ -93,7 +93,7 @@ footer span{margin-left:10px}
 
 .crop-tools { margin-top: 8px; padding: 9px; background: var(--paper); border: 1px solid var(--line); border-radius: 9px; }
 .crop-tools button[aria-pressed=true] { background: var(--tint); border-color: #86ada0; }
-#grid.marquee { pointer-events: auto; touch-action: none; cursor: crosshair; }
+#grid.marquee { pointer-events: auto; touch-action: none; cursor: move; }
 
 .edit-tabs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; margin-top: 9px; }
 .edit-tabs [role=tab] { padding-inline: 4px; font-size: .92rem; }
