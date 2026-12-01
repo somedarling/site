@@ -118,11 +118,53 @@ const PaperEngine = (() => {
     }
     texture(data,w,h,s,amount);
   }
+  function smoothPaper(data,w,h,light){
+    // Grow the sampling distance with the image so previews and exports
+    // suppress features at approximately the same scale.
+    const scale=Math.max(w,h)/1100;
+    const distances=[Math.max(1,Math.round(scale)),Math.max(1,Math.round(scale*2)),Math.max(2,Math.round(scale*4))];
+    let input=light, horizontal=new Uint8Array(light.length);
+    let output=new Uint8Array(light.length);
+    for(const distance of distances){
+      diffuse(input,horizontal,distance,1,w,h,data,light);
+      diffuse(horizontal,output,distance,w,w,h,data,light);
+      input=output;
+    }
+    return output;
+  }
+  function diffuse(input,output,distance,stride,w,h,data,light){
+    const horizontal=stride===1;
+    const delta=distance*stride, halfway=Math.floor(distance/2)*stride;
+    for(let y=0,k=0;y<h;y++)for(let x=0;x<w;x++,k++){
+      const p=k*4,alpha=data[p+3],value=input[k],coordinate=horizontal?x:y;
+      if(!alpha){output[k]=value;continue}
+      const limit=horizontal?w:h, tone=light[k];
+      const rg=data[p]-data[p+1],bg=data[p+2]-data[p+1];
+      let total=value,weight=1;
+      for(let direction=-1;direction<=1;direction+=2){
+        const next=coordinate+direction*distance;
+        if(next<0||next>=limit)continue;
+        const n=k+direction*delta,q=n*4;
+        if(alpha!==data[q+3])continue;
+        const chroma=Math.max(Math.abs(data[q]-data[q+1]-rg),Math.abs(data[q+2]-data[q+1]-bg));
+        if(chroma>=27)continue;
+        // Consult the original image and the path, so repeated passes
+        // do not spread color or luminance across fine drawn outlines.
+        const diff=Math.max(Math.abs(light[n]-tone),Math.abs(light[k+direction*halfway]-tone));
+        if(diff>=54)continue;
+        const contribution=(1-diff/54)*(1-chroma/27);
+        total+=contribution*input[n];weight+=contribution;
+      }
+      output[k]=Math.round(total/weight);
+    }
+  }
   function texture(data,w,h,s,amount){
     const grain=(s.grain||0)/100, noise=(s.noise||0)/100, sharp=(s.sharp||0)/65;
     if(!(grain||noise||sharp)||w<3||h<3)return;
     const light=new Uint8Array(w*h);
     for(let k=0,p=0;k<light.length;k++,p+=4)light[k]=Math.round(luma(data[p],data[p+1],data[p+2]));
+    const smoothed=grain?smoothPaper(data,w,h,light):null;
+    const grainMix=Math.pow(grain,1.35)*Math.pow(amount,.45);
     const neighbors=[-1,1,-w,w];
     for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
       const k=y*w+x,p=k*4,alpha=data[p+3];
@@ -131,7 +173,7 @@ const PaperEngine = (() => {
       // Small luminance variations are averaged only with like-colored neighbors.
       // RGB receives the same bounded offset, keeping pigment color and alpha.
       let sum=0,weights=0;
-      if(grain||noise)for(const offset of neighbors){
+      if(noise)for(const offset of neighbors){
         const j=k+offset,q=j*4,d=light[j]-center;
         if(data[q+3]!==alpha||Math.abs(d)>=21)continue;
         const colorDiff=Math.max(Math.abs(data[q]-data[q+1]-rg),Math.abs(data[q+2]-data[q+1]-bg));
@@ -140,13 +182,14 @@ const PaperEngine = (() => {
         weights+=weight;
       }
       const chroma=Math.max(r,g,b)-Math.min(r,g,b);
-      const paperWeight=.45+.55*clamp((center-55)/125,0,1)*clamp(1-chroma/115,0,1);
-      const soft=(grain*.72*paperWeight+noise*.27)*sum/(weights+.5);
+      const paperWeight=.78+.18*clamp((center-55)/125,0,1)*clamp(1-chroma/155,0,1);
+      const soft=noise*.27*sum/(weights+.5);
+      const paper=smoothed?(smoothed[k]-center)*grainMix*paperWeight:0;
       // Sharpen coherent edges, not isolated bumps or alternating paper grain.
       const edge=Math.max(Math.abs(light[k-1]-light[k+1]),Math.abs(light[k-w]-light[k+w]));
       const detail=center-(light[k-1]+light[k+1]+light[k-w]+light[k+w])/4;
       const crisp=clamp((edge-25)/39,0,1)*clamp(detail,-20,20)*sharp*.27*(1-grain*.65);
-      const shift=Math.round(clamp((soft+crisp)*amount,-Math.min(r,g,b),255-Math.max(r,g,b)));
+      const shift=Math.round(clamp(paper+(soft+crisp)*amount,-Math.min(r,g,b),255-Math.max(r,g,b)));
       data[p]=r+shift;data[p+1]=g+shift;data[p+2]=b+shift;
     }
   }
