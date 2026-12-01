@@ -95,7 +95,7 @@ const PaperEngine = (() => {
     const c=p.map[b*p.grid+i]*(1-u+i)+p.map[b*p.grid+r]*(u-i);
     return clamp(p.white-a*(1-v+j)-c*(v-j),0,65);
   }
-  function tone(data,w,h,settings,profile=paper(data,w,h)) {
+  function tone(data,w,h,settings,profile=paper(data,w,h),grainScale=1) {
     const s=settings, amount=s.strength/100;
     if(!amount)return;
     for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i+=4){
@@ -116,56 +116,73 @@ const PaperEngine = (() => {
       const gamut=Math.min(1,hi>0?(255-center)/hi:1,lo<0?center/-lo:1);
       data[i]=center+dr*gamut;data[i+1]=center+dg*gamut;data[i+2]=center+db*gamut;
     }
-    texture(data,w,h,s,amount);
+    texture(data,w,h,s,amount,grainScale);
   }
-  function smoothPaper(data,w,h,light){
-    // Grow the sampling distance with the image so previews and exports
-    // suppress features at approximately the same scale.
-    const scale=Math.max(w,h)/1100;
-    const distances=[Math.max(1,Math.round(scale)),Math.max(1,Math.round(scale*2)),Math.max(2,Math.round(scale*4))];
-    let input=light, horizontal=new Uint8Array(light.length);
-    let output=new Uint8Array(light.length);
-    for(const distance of distances){
-      diffuse(input,horizontal,distance,1,w,h,data,light);
-      diffuse(horizontal,output,distance,w,w,h,data,light);
-      input=output;
-    }
-    return output;
-  }
-  function diffuse(input,output,distance,stride,w,h,data,light){
-    const horizontal=stride===1;
-    const delta=distance*stride, halfway=Math.floor(distance/2)*stride;
+  // Two low-pass levels separate the finest grain and its slightly wider
+  // shoulders from medium-scale washes and everything larger.
+  function lowPass(input,temp,output,w,h,radius){
     for(let y=0,k=0;y<h;y++)for(let x=0;x<w;x++,k++){
-      const p=k*4,alpha=data[p+3],value=input[k],coordinate=horizontal?x:y;
-      if(!alpha){output[k]=value;continue}
-      const limit=horizontal?w:h, tone=light[k];
-      const rg=data[p]-data[p+1],bg=data[p+2]-data[p+1];
-      let total=value,weight=1;
-      for(let direction=-1;direction<=1;direction+=2){
-        const next=coordinate+direction*distance;
-        if(next<0||next>=limit)continue;
-        const n=k+direction*delta,q=n*4;
-        if(alpha!==data[q+3])continue;
-        const chroma=Math.max(Math.abs(data[q]-data[q+1]-rg),Math.abs(data[q+2]-data[q+1]-bg));
-        if(chroma>=27)continue;
-        // Consult the original image and the path, so repeated passes
-        // do not spread color or luminance across fine drawn outlines.
-        const diff=Math.max(Math.abs(light[n]-tone),Math.abs(light[k+direction*halfway]-tone));
-        if(diff>=54)continue;
-        const contribution=(1-diff/54)*(1-chroma/27);
-        total+=contribution*input[n];weight+=contribution;
-      }
-      output[k]=Math.round(total/weight);
+      const left=k-Math.min(radius,x),right=k+Math.min(radius,w-1-x);
+      temp[k]=(input[left]+2*input[k]+input[right])*.25;
+    }
+    const stride=w*radius;
+    for(let y=0,k=0;y<h;y++){
+      const above=Math.min(stride,y*w),below=Math.min(stride,(h-1-y)*w);
+      for(let x=0;x<w;x++,k++)output[k]=(temp[k-above]+2*temp[k]+temp[k+below])*.25;
     }
   }
-  function texture(data,w,h,s,amount){
+  function meanPass(input,output,lines,length,lineStride,pixelStride,radius){
+    const width=radius*2+1;
+    for(let line=0;line<lines;line++){
+      const start=line*lineStride;
+      let sum=input[start]*(radius+1);
+      for(let d=1;d<=radius;d++)sum+=input[start+Math.min(length-1,d)*pixelStride];
+      for(let x=0;x<length;x++){
+        output[start+x*pixelStride]=Math.round(sum/width);
+        sum+=input[start+Math.min(length-1,x+radius+1)*pixelStride]
+          -input[start+Math.max(0,x-radius)*pixelStride];
+      }
+    }
+  }
+  function grainBands(light,w,h,radius){
+    const temp=new Uint8Array(light.length),fine=new Uint8Array(light.length),medium=new Uint8Array(light.length);
+    lowPass(light,temp,fine,w,h,1);
+    const reach=Math.max(2,2*radius-1);
+    meanPass(fine,temp,h,w,w,1,reach);
+    meanPass(temp,medium,w,h,1,w,reach);
+    return {fine,medium};
+  }
+  function grainCorrection(data,light,bands,k,x,y,w,h,reach,across){
+    const p=k*4;
+    across[0]=k-Math.min(x,reach);
+    across[1]=k+Math.min(w-1-x,reach);
+    across[2]=k-w*Math.min(y,reach);
+    across[3]=k+w*Math.min(h-1-y,reach);
+    const r=data[p],g=data[p+1],b=data[p+2],rg=r-g,bg=b-g,alpha=data[p+3];
+    let colorEdge=0;
+    for(const j of across){
+      const q=j*4;
+      if(data[q+3]!==alpha)return 0;
+      colorEdge=Math.max(colorEdge,Math.abs(data[q]-data[q+1]-rg),Math.abs(data[q+2]-data[q+1]-bg));
+    }
+    const {fine,medium}=bands;
+    const edge=Math.max(Math.abs(fine[across[0]]-fine[across[1]]),Math.abs(fine[across[2]]-fine[across[3]]));
+    const grain=light[k]-fine[k],shoulder=fine[k]-medium[k];
+    const structure=Math.max(clamp((colorEdge-9)/27,0,1),clamp((edge-22)/50,0,1),
+      clamp((Math.abs(grain)-30)/43,0,1));
+    // The medium image is the retained base. Color-edge masking protects
+    // fine colored strokes and large luminance transitions.
+    return -(grain+shoulder*.86)*(1-structure*.96);
+  }
+  function texture(data,w,h,s,amount,grainScale=1){
     const grain=(s.grain||0)/100, noise=(s.noise||0)/100, sharp=(s.sharp||0)/65;
     if(!(grain||noise||sharp)||w<3||h<3)return;
     const light=new Uint8Array(w*h);
     for(let k=0,p=0;k<light.length;k++,p+=4)light[k]=Math.round(luma(data[p],data[p+1],data[p+2]));
-    const smoothed=grain?smoothPaper(data,w,h,light):null;
-    const grainMix=Math.pow(grain,1.35)*Math.pow(amount,.45);
-    const neighbors=[-1,1,-w,w];
+    const radius=Math.max(1,Math.round(Math.max(w,h)*grainScale/740));
+    const bands=grain?grainBands(light,w,h,radius):null;
+    const grainMix=Math.pow(grain,1.45)*Math.pow(amount,.16);
+    const neighbors=[-1,1,-w,w], across=[0,0,0,0];
     for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
       const k=y*w+x,p=k*4,alpha=data[p+3];
       if(!alpha)continue;
@@ -181,10 +198,8 @@ const PaperEngine = (() => {
         sum+=d*weight;
         weights+=weight;
       }
-      const chroma=Math.max(r,g,b)-Math.min(r,g,b);
-      const paperWeight=.78+.18*clamp((center-55)/125,0,1)*clamp(1-chroma/155,0,1);
       const soft=noise*.27*sum/(weights+.5);
-      const paper=smoothed?(smoothed[k]-center)*grainMix*paperWeight:0;
+      const paper=bands?grainCorrection(data,light,bands,k,x,y,w,h,radius*2,across)*grainMix:0;
       // Sharpen coherent edges, not isolated bumps or alternating paper grain.
       const edge=Math.max(Math.abs(light[k-1]-light[k+1]),Math.abs(light[k-w]-light[k+w]));
       const detail=center-(light[k-1]+light[k+1]+light[k-w]+light[k+w])/4;
