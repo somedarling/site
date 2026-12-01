@@ -77,7 +77,7 @@
   for(const id of ['library','work-view','editor-view','trash-view'])$(id).hidden=id!==view;
   if(view==='library')renderLibrary();
   if(view==='work-view')renderWork();
-  if(view==='editor-view')renderEditor();
+  if(view==='editor-view'){preview=false;findHit=null;findPanel(false);renderEditor()}
   if(view==='trash-view')renderTrash();
  }
  const button=(text,action)=>Object.assign(document.createElement('button'),{textContent:text,onclick:action});
@@ -133,6 +133,7 @@
   otherDraftChars=total(workId)-model.count(draft.body);
   $('draft-title').value=draft.title;$('draft-kind').value=draft.kind;$('body-text').value=draft.body;$('body-text').scrollTop=0;
   saveStatus(blocked?'保存失敗':'保存済み');showCount();
+  $('replace-undo').disabled=lastReplacement?.workId!==workId;drawFormatted();
  }
  function showCount(){
   const draft=currentDraft(),chars=model.count($('body-text').value);
@@ -357,7 +358,7 @@
  for(const field of [$('draft-title'),$('body-text'),$('draft-kind')]){
   field.addEventListener('compositionstart',()=>{composing.add(field);schedule();clearTimeout(deadline);deadline=undefined});
   field.addEventListener('compositionend',()=>{composing.delete(field);schedule()});
-  field.addEventListener('input',event=>{if(event.isComposing)composing.add(field);schedule()});
+  field.addEventListener('input',event=>{if(event.isComposing)composing.add(field);if(field===bodyField)findHit=null;schedule()});
  }
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&!composing.size)sync(true)});
  window.addEventListener('pagehide',()=>{if(!composing.size)sync(true)});
@@ -371,5 +372,164 @@
    $(control.getAttribute('aria-controls')).classList.toggle('managing',active);
   };
  }
- initialize();renderLibrary();updateReminder();
+ const T=NovelTypeset, bodyField=$('body-text');
+ let findHit=null,lastReplacement=null,preview=false;
+ function drawFormatted(){
+  bodyField.hidden=preview;$('set-preview').hidden=!preview;
+  $('preview-toggle').setAttribute('aria-pressed',String(preview));
+  $('preview-toggle').textContent=preview?'本文を編集':'組版を見る';
+  if(preview)NovelBook.formatted($('set-preview'),bodyField.value,$('writing-direction').value==='vertical');
+ }
+ function editRange(start,end,text){
+  if(composing.size)return;
+  bodyField.setRangeText(text,start,end,'select');findHit=null;schedule();
+ }
+ function annotate(type){
+  if(composing.size){notice('日本語入力を確定してから指定してください。');return}
+  if(preview){preview=false;drawFormatted()}
+  const start=bodyField.selectionStart,end=bodyField.selectionEnd,value=bodyField.value.slice(start,end);
+  if(type==='page'){
+   const left=start>0&&bodyField.value[start-1]!=='\n'?'\n':'';
+   const right=bodyField.value[start]==='\n'?'':'\n';
+   editRange(start,start,left+'［＃改ページ］'+right);
+   return;
+  }
+  if(!T.annotation(value)){notice('本文で、改行を含まない文字列を選んでください。');return}
+  if(type==='tcy'){
+   if(T.chars(value).length>4){notice('縦中横は4文字まで選べます。');return}
+   editRange(start,end,'［＃縦中横：'+value+'］');
+   return;
+  }
+  if(T.chars(value).length>20){notice('ルビの親文字は20文字まで選べます。長い場合は分けてください。');return}
+  const input=el('input');input.required=true;input.maxLength=40;
+  const label=el('label','「'+value+'」の読み');label.append(input);
+  const expected=bodyField.value;
+  dialog('ルビを付ける',label,'付ける',()=>{
+   const reading=input.value.trim();
+   if(!T.annotation(reading)){notice('読みには改行や組版用の括弧を使えません。');return}
+   if(bodyField.value!==expected){notice('本文が変わりました。選び直してください。');return}
+   editRange(start,end,'｜'+value+'《'+reading+'》');
+  });
+  input.focus();
+ }
+ function findMessage(text){$('find-result').textContent=text}
+ function findPanel(open){
+  $('find-tools').hidden=!open;$('find-toggle').setAttribute('aria-expanded',String(open));
+  if(open)$('find-query').focus();
+ }
+ function targets(data){
+  return $('find-scope').value==='work'?model.liveDrafts(data,workId):data.drafts.filter(d=>d.id===draftId);
+ }
+ function searchMatches(data){
+  return T.matches(targets(data),$('find-query').value);
+ }
+ function sameHit(a,b){return a?.id===b?.id&&a?.start===b?.start&&a?.end===b?.end}
+ function showHit(hits,i,focusText=true){
+  const hit=hits[i];
+  if(hit.id!==draftId){
+   if(!sync())return false;
+   draftId=hit.id;renderEditor();
+  }
+  if(preview){preview=false;drawFormatted()}
+  findHit=hit;
+  bodyField.setSelectionRange(hit.start,hit.end);
+  if(focusText)bodyField.focus({preventScroll:true});
+  // Textarea selection is native; move its scroll position even when Safari preserves viewport focus.
+  const line=bodyField.value.slice(0,hit.start).split('\n').length-1;
+  bodyField.scrollTop=Math.min(bodyField.scrollHeight,Math.max(0,line*(parseFloat(getComputedStyle(bodyField).lineHeight)||24)-bodyField.clientHeight/3));
+  findMessage((currentDraft().title||'無題')+' ／ '+(i+1)+'件目 / 全'+hits.length+'件');
+  return true;
+ }
+ function find(direction){
+  if(composing.size){findMessage('日本語入力を確定してください。');return}
+  const data=editorSnapshot(),hits=searchMatches(data);
+  if(!hits.length){findHit=null;findMessage('一致する文字列がありません。');return}
+  let i=hits.findIndex(hit=>sameHit(hit,findHit));
+  if(i>=0)i=(i+direction+hits.length)%hits.length;
+  else{
+   const drafts=targets(data),current=drafts.findIndex(d=>d.id===draftId);
+   const positions=new Map(drafts.map((d,k)=>[d.id,k]));
+   if(direction>0)i=hits.findIndex(hit=>positions.get(hit.id)>current||hit.id===draftId&&hit.start>=bodyField.selectionEnd);
+   else{
+    for(let k=hits.length-1;k>=0;k--){
+     const hit=hits[k];
+     if(positions.get(hit.id)<current||hit.id===draftId&&hit.end<=bodyField.selectionStart){i=k;break}
+    }
+   }
+   if(i<0)i=direction>0?0:hits.length-1;
+  }
+  showHit(hits,i);
+ }
+ function applyBodies(edits,summary){
+  if(!sync())return false;
+  if(edits.some(edit=>db.drafts.find(d=>d.id===edit.id&&!d.deleted)?.body!==edit.before)){
+   findMessage('原稿が変わりました。検索し直してください。');return false;
+  }
+  const stamp=now(),changes=new Map(edits.map(edit=>[edit.id,edit]));
+  // Commit the bodies and their protective history in a single storage write.
+  let next=db;
+  for(const edit of edits)next=model.checkpoint(next,edit.id,db.drafts.find(d=>d.id===edit.id),stamp);
+  next={...next,works:next.works.map(w=>w.id===workId?{...w,updated:stamp}:w),
+   drafts:next.drafts.map(d=>changes.has(d.id)?{...d,body:changes.get(d.id).after,updated:stamp}:d)};
+  if(!commit(next)){findMessage('変更履歴と本文を保存できなかったため、置換を中止しました。');return false}
+  const start=bodyField.selectionStart;
+  renderEditor();bodyField.setSelectionRange(start,start);
+  findHit=null;findMessage(summary);return true;
+ }
+ function replaceMatches(all){
+  if(composing.size){findMessage('日本語入力を確定してください。');return}
+  const data=editorSnapshot(),hits=searchMatches(data),byId=new Map();
+  const selected=all?hits:[hits.find(hit=>sameHit(hit,findHit))||hits.find(hit=>hit.id===draftId&&hit.start===bodyField.selectionStart&&hit.end===bodyField.selectionEnd)].filter(Boolean);
+  if(!selected.length){if(!all&&hits.length)find(1);else findMessage('置換する文字列がありません。');return}
+  for(const hit of selected){
+   if(!byId.has(hit.id))byId.set(hit.id,[]);
+   byId.get(hit.id).push(hit);
+  }
+  const replacement=$('replace-value').value;
+  const edits=targets(data).filter(d=>byId.has(d.id)).map(d=>({id:d.id,before:d.body,after:T.replaced(d.body,byId.get(d.id),replacement)})).filter(d=>d.before!==d.after);
+  if(!edits.length){findMessage('置換前と置換後が同じです。');return}
+  const apply=()=>{
+   if(applyBodies(edits,selected.length+'件を置換しました。')){
+    lastReplacement={workId,edits};$('replace-undo').disabled=false;
+   }
+  };
+  if(all)dialog('一括置換を確認',el('p',edits.length+'原稿の'+selected.length+'件を置換します。置換前の本文は変更履歴に残ります。'),'すべて置換する',apply);
+  else apply();
+ }
+ function undoReplace(){
+  if(lastReplacement?.workId!==workId)return;
+  const edits=lastReplacement.edits.map(e=>({id:e.id,before:e.after,after:e.before}));
+  if(applyBodies(edits,'直前の置換を取り消しました。')){
+   lastReplacement=null;$('replace-undo').disabled=true;
+  }
+ }
+ function openBook(selected){
+  if(composing.size){notice('日本語入力を確定してからプレビューを開いてください。');return}
+  const data=editorSnapshot();
+  if(!NovelBook.open({title:currentWork().title,drafts:model.liveDrafts(data,workId),selected}))notice('書き出す原稿がありません。');
+ }
+ function bindEditing(){
+  $('find-toggle').onclick=()=>findPanel($('find-tools').hidden);
+  $('find-work').onclick=()=>{
+   const first=model.liveDrafts(db,workId)[0];
+   if(!first){notice('検索する原稿がありません。');return}
+   draftId=first.id;go('editor-view');$('find-scope').value='work';findPanel(true);
+  };
+  $('find-prev').onclick=()=>find(-1);$('find-next').onclick=()=>find(1);
+  $('replace-one').onclick=()=>replaceMatches(false);$('replace-all').onclick=()=>replaceMatches(true);
+  $('replace-undo').onclick=undoReplace;
+  for(const name of ['find-query','find-scope'])$(name).oninput=()=>{findHit=null;findMessage('')};
+  $('mark-ruby').onclick=()=>annotate('ruby');$('mark-tcy').onclick=()=>annotate('tcy');$('mark-page').onclick=()=>annotate('page');
+  $('preview-toggle').onclick=()=>{
+   if(composing.size){notice('日本語入力を確定してから組版を表示してください。');return}
+   preview=!preview;drawFormatted();
+  };
+  $('writing-direction').onchange=()=>{
+   if(composing.size){notice('日本語入力を確定してから切り替えてください。');return}
+   preview=true;drawFormatted();
+  };
+  $('book-work').onclick=()=>openBook();$('book-draft').onclick=()=>openBook(draftId);
+  NovelBook.bind();
+ }
+ bindEditing();initialize();renderLibrary();updateReminder();
 })();
