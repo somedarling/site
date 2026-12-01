@@ -1,9 +1,12 @@
 'use strict';
 (() => {
   const $=id=>document.getElementById(id), E=PaperEngine,S=PaperStamp;
-  const oldNatural={brightness:19,contrast:3,balance:40,shadow:30,whiten:15,saturation:5,grain:36};
+  const previousNatural=[
+    {brightness:19,contrast:3,balance:40,shadow:30,whiten:15,saturation:5,grain:36},
+    {brightness:12,exposure:32,contrast:5,balance:37,temperature:3,shadow:34,whiten:23,vibrance:18,grain:44},
+  ];
   const presets={
-    natural:{label:'ナチュラル補正',brightness:12,exposure:32,contrast:5,balance:37,temperature:3,shadow:34,whiten:23,vibrance:18,grain:44},
+    natural:{label:'ナチュラル補正',brightness:8,exposure:17,contrast:2,balance:35,temperature:1,shadow:27,whiten:14,vibrance:13,grain:44},
     line:{label:'線画・投稿くっきり',brightness:24,contrast:20,balance:40,whiten:20,shadow:25,saturation:10,sharp:21,noise:6},
     copic:{label:'コピック向け',brightness:20,contrast:11,balance:45,shadow:28,whiten:16,saturation:14,sharp:9},
     watercolor:{label:'水彩向け',brightness:16,contrast:0,balance:27,shadow:20,whiten:9,saturation:2,grain:52},
@@ -102,11 +105,11 @@
         const preset=presets[next.preset];
         next.grain=preset.grain;
         if(stored.sharp===(next.preset==='natural'?8:3))next.sharp=0;
-        if(next.preset==='natural'&&stored.contrast===5)next.contrast=preset.contrast;
+        if(next.preset==='natural'&&stored.contrast===5)next.contrast=previousNatural[0].contrast;
       }
       if(stored.preset==='natural'){
         const colorControls=controls.filter(([, , , , section])=>['color','texture','grain-wrap'].includes(section));
-        if(colorControls.every(([name])=>next[name]===(oldNatural[name]??0))){
+        if(previousNatural.some(preset=>colorControls.every(([name])=>next[name]===(preset[name]??0)))){
           for(const [name] of colorControls)next[name]=presets.natural[name]??0;
         }
       }
