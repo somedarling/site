@@ -2,10 +2,10 @@
 (() => {
   const $=id=>document.getElementById(id), E=PaperEngine,S=PaperStamp;
   const presets={
-    natural:{label:'ナチュラル補正',brightness:19,contrast:5,balance:40,shadow:30,whiten:15,saturation:5,sharp:8},
-    line:{label:'線画・投稿くっきり',brightness:24,contrast:24,balance:40,whiten:20,shadow:25,saturation:10,sharp:25,noise:6},
+    natural:{label:'ナチュラル補正',brightness:19,contrast:3,balance:40,shadow:30,whiten:15,saturation:5,grain:36},
+    line:{label:'線画・投稿くっきり',brightness:24,contrast:20,balance:40,whiten:20,shadow:25,saturation:10,sharp:21,noise:6},
     copic:{label:'コピック向け',brightness:20,contrast:11,balance:45,shadow:28,whiten:16,saturation:14,sharp:9},
-    watercolor:{label:'水彩向け',brightness:16,contrast:0,balance:27,shadow:20,whiten:9,saturation:2,sharp:3},
+    watercolor:{label:'水彩向け',brightness:16,contrast:0,balance:27,shadow:20,whiten:9,saturation:2,grain:52},
     pencil:{label:'色鉛筆向け',brightness:17,contrast:9,balance:35,shadow:24,whiten:11,saturation:6,sharp:18,noise:6},
     soft:{label:'ふんわり明るめ',brightness:30,contrast:-10,balance:30,shadow:32,whiten:16,saturation:-4,noise:10},
   };
@@ -14,6 +14,7 @@
     ['brightness','明るさ',-45,45,'color'],['contrast','コントラスト',-45,45,'color'],
     ['balance','ホワイトバランス',0,100,'color'],['temperature','色温度（青 −／黄 ＋）',-50,50,'color'],
     ['saturation','彩度',-45,45,'color'],
+    ['grain','紙目抑制',0,100,'grain-wrap'],
     ['shadow','影を軽減',0,100,'texture'],['whiten','紙を明るく',0,100,'texture'],
     ['sharp','シャープネス',0,65,'texture'],['noise','ノイズ軽減',0,70,'texture'],
     ['border','白フチ',0,20,'border-wrap'],
@@ -43,7 +44,7 @@
     clearTimeout(renderQueue);
     renderQueue=setTimeout(draw,45);
   }
-  const unit=name=>name==='strength'||name==='border'||(name.startsWith('stamp')||name.startsWith('signature'))?'%':'';
+  const unit=name=>name==='strength'||name==='grain'||name==='border'||(name.startsWith('stamp')||name.startsWith('signature'))?'%':'';
   function commit(){
     const old=stack[step];
     if(old&&JSON.stringify(old)===JSON.stringify(settings))return;
@@ -93,6 +94,12 @@
         for(const [name] of controls){
           if(!['strength','border'].includes(name)&&!name.startsWith('stamp')&&!name.startsWith('signature'))next[name]=presets[replacement][name]||0;
         }
+      }
+      if(!Number.isFinite(stored.grain)&&['natural','watercolor'].includes(next.preset)){
+        const preset=presets[next.preset];
+        next.grain=preset.grain;
+        if(stored.sharp===(next.preset==='natural'?8:3))next.sharp=0;
+        if(next.preset==='natural'&&stored.contrast===5)next.contrast=preset.contrast;
       }
       for(const name of ['ratio','size','format','quality']){
         if([...$(name).options].some(o=>o.value===stored[name]))next[name]=stored[name];

@@ -7,10 +7,10 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>紙いろ｜アナログ絵の写真補正</title>
-<link rel="stylesheet" href="./style.css?v=13">
-<script src="./engine.js?v=13" defer></script>
-<script src="./stamp.js?v=13" defer></script>
-<script src="./app.js?v=13" defer></script>
+<link rel="stylesheet" href="./style.css?v=14">
+<script src="./engine.js?v=14" defer></script>
+<script src="./stamp.js?v=14" defer></script>
+<script src="./app.js?v=14" defer></script>
 </head>
 <body>
 <header class="mast"><div class="brand"><span class="mark" aria-hidden="true">▧</span><div><h1>紙いろ</h1><p>アナログ絵の写真補正</p></div></div><span class="device">画像はこの端末内だけで処理</span></header>
@@ -38,6 +38,8 @@
  <section class="panel" id="filter-panel" role="tabpanel" aria-labelledby="tab-filter" hidden><div class="section-top"><h2>写真を整える</h2><button class="primary" id="auto">自動補正</button></div>
  <div class="preset-picker" aria-labelledby="preset-label"><h3 id="preset-label">プリセット</h3><div id="preset-options" class="preset-options"></div><p id="preset-current" class="preset-status" role="status"></p></div>
  <div id="strength-wrap"></div>
+ <div id="grain-wrap"></div>
+ <p class="hint">紙目の細かな明暗を穏やかにします。線や水彩の濃淡が残る強さに調整できます。</p>
  <details open><summary>色と明るさ</summary><div class="sliders" id="color"></div></details>
  <details><summary>質感と紙</summary><div class="sliders" id="texture"></div></details>
  </section>

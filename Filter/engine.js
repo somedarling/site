@@ -116,17 +116,38 @@ const PaperEngine = (() => {
       const gamut=Math.min(1,hi>0?(255-center)/hi:1,lo<0?center/-lo:1);
       data[i]=center+dr*gamut;data[i+1]=center+dg*gamut;data[i+2]=center+db*gamut;
     }
-    if(!(s.sharp||s.noise))return;
-    const src=new Uint8ClampedArray(data);
+    texture(data,w,h,s,amount);
+  }
+  function texture(data,w,h,s,amount){
+    const grain=(s.grain||0)/100, noise=(s.noise||0)/100, sharp=(s.sharp||0)/65;
+    if(!(grain||noise||sharp)||w<3||h<3)return;
+    const light=new Uint8Array(w*h);
+    for(let k=0,p=0;k<light.length;k++,p+=4)light[k]=Math.round(luma(data[p],data[p+1],data[p+2]));
+    const neighbors=[-1,1,-w,w];
     for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
-      const i=(y*w+x)*4,stride=w*4;
-      for(let c=0;c<3;c++){
-        const p=i+c,avg=(src[p-4]+src[p+4]+src[p-stride]+src[p+stride])/4;
-        const delta=src[p]-avg;
-        const sharp=clamp(Math.abs(delta)/9,0,1)*s.sharp*.012;
-        const smooth=clamp(1-Math.abs(delta)/24,0,1)*s.noise*.009;
-        data[p]=src[p]+clamp(delta,-32,32)*(sharp-smooth)*amount;
+      const k=y*w+x,p=k*4,alpha=data[p+3];
+      if(!alpha)continue;
+      const center=light[k],r=data[p],g=data[p+1],b=data[p+2],rg=r-g,bg=b-g;
+      // Small luminance variations are averaged only with like-colored neighbors.
+      // RGB receives the same bounded offset, keeping pigment color and alpha.
+      let sum=0,weights=0;
+      if(grain||noise)for(const offset of neighbors){
+        const j=k+offset,q=j*4,d=light[j]-center;
+        if(data[q+3]!==alpha||Math.abs(d)>=21)continue;
+        const colorDiff=Math.max(Math.abs(data[q]-data[q+1]-rg),Math.abs(data[q+2]-data[q+1]-bg));
+        const weight=(1-Math.abs(d)/21)*clamp(1-colorDiff/16,0,1);
+        sum+=d*weight;
+        weights+=weight;
       }
+      const chroma=Math.max(r,g,b)-Math.min(r,g,b);
+      const paperWeight=.45+.55*clamp((center-55)/125,0,1)*clamp(1-chroma/115,0,1);
+      const soft=(grain*.72*paperWeight+noise*.27)*sum/(weights+.5);
+      // Sharpen coherent edges, not isolated bumps or alternating paper grain.
+      const edge=Math.max(Math.abs(light[k-1]-light[k+1]),Math.abs(light[k-w]-light[k+w]));
+      const detail=center-(light[k-1]+light[k+1]+light[k-w]+light[k+w])/4;
+      const crisp=clamp((edge-25)/39,0,1)*clamp(detail,-20,20)*sharp*.27*(1-grain*.65);
+      const shift=Math.round(clamp((soft+crisp)*amount,-Math.min(r,g,b),255-Math.max(r,g,b)));
+      data[p]=r+shift;data[p+1]=g+shift;data[p+2]=b+shift;
     }
   }
   function frame(w,h,ratio,border,max) {
@@ -137,6 +158,6 @@ const PaperEngine = (() => {
     const scale=Math.min(1,max/Math.max(fw,fh));
     return {w:Math.max(1,Math.round(fw*scale)),h:Math.max(1,Math.round(fh*scale)),iw:Math.max(1,Math.round(w*scale)),ih:Math.max(1,Math.round(h*scale))};
   }
-  return {clamp,full,valid,dimensions,matrix,warp,detect,paper,tone,frame};
+  return {clamp,full,valid,dimensions,matrix,warp,detect,paper,tone,texture,frame};
 })();
 if(typeof module!=='undefined')module.exports=PaperEngine;
