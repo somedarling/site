@@ -30,8 +30,10 @@
   const clone=value=>JSON.parse(JSON.stringify(value));
   const handles=[...document.querySelectorAll('.handle')];
   const stampColors=[...document.querySelectorAll('[data-stamp-color]')];
+  const tabs=['crop','filter','stamp'];
   const views=[...document.querySelectorAll('[data-view]')];
-  let source=null, filename='', settings=blank(), stack=[], step=0, view='after', corners=false, rectangle=true;
+  let source=null, filename='', settings=blank(), stack=[], step=0, view='after', corners=false, rectangle=true, activeTab='crop';
+  let zoom=1;
   let geometricCache, rendered, renderQueue, loadNumber=0, activeDownload=null, saving=false;
   const message=text=>{$('status').textContent=text};
   function schedule(){
@@ -120,6 +122,12 @@
     $('undo').disabled=step===0;$('redo').disabled=step===stack.length-1;
     $('edit-corners').setAttribute('aria-pressed',String(corners&&!rectangle));
     $('crop-rectangle').setAttribute('aria-pressed',String(corners&&rectangle));
+    for(const tab of tabs){
+      const selected=activeTab===tab, button=$('tab-'+tab);
+      button.setAttribute('aria-selected',String(selected));
+      button.tabIndex=selected?0:-1;
+      $(tab==='crop'?'crop-tools':tab+'-panel').hidden=!source||!selected;
+    }
     $('crop-hint').hidden=!corners;
     $('crop-hint').textContent=rectangle?'写真の上をなぞって四角い枠を作ります。角を動かして微調整できます。':'紙の角に番号を合わせてください。';
     $('crop-done').hidden=!corners;
@@ -135,9 +143,9 @@
   }
   function load(image,name){
     forgetDownload();source=fit(image,3200);filename=name;geometricCache=null;
-    settings=readSettings();$('stamp-details').open=false;stack=[clone(settings)];step=0;view='after';corners=true;rectangle=true;
+    settings=readSettings();$('stamp-details').open=false;stack=[clone(settings)];step=0;view='after';corners=true;rectangle=true;activeTab='crop';
     $('file-name').textContent=name;$('editor').disabled=false;$('empty').hidden=true;$('image-box').hidden=false;
-    $('zoom').disabled=false;$('crop-tools').hidden=false;$('crop-tools').disabled=false;$('zoom').value='1';views.forEach(b=>b.disabled=false);
+    zoom=1;$('edit-tabs').hidden=false;$('crop-tools').disabled=false;views.forEach(b=>b.disabled=false);
     update();schedule();message('写真全体を使う場合も「この範囲で加工する」で進めます。');
   }
   async function open(file){
@@ -221,11 +229,26 @@
     ctx(output).drawImage(image,0,0);
   }
   function fitDisplay(){
-    const image=$('after'),stage=$('stage'),zoom=corners?1:Number($('zoom').value);
+    const image=$('after'),stage=$('stage');
     if(!image.width||!source)return;
-    const maxWidth=Math.max(1,stage.clientWidth-44),maxHeight=Math.max(180,Math.min(window.innerHeight*.58,590));
+    const maxWidth=Math.max(1,stage.clientWidth-48),maxHeight=Math.max(1,stage.clientHeight-48);
     const width=Math.min(maxWidth,maxHeight*image.width/image.height,image.width);
-    $('image-box').style.width=Math.round(width*zoom)+'px';
+    $('image-box').style.width=Math.max(1,Math.round(width*zoom))+'px';
+    $('zoom-fit').textContent=zoom===1?'全体':Math.round(zoom*100)+'%';
+    $('zoom-fit').disabled=zoom===1;
+    $('zoom-out').disabled=zoom<=.5;$('zoom-in').disabled=zoom>=4;
+  }
+  function changeZoom(level,from,to=from){
+    if(!source)return;
+    const stage=$('stage'),box=$('image-box'),viewport=stage.getBoundingClientRect();
+    const anchor=from||[viewport.left+viewport.width/2,viewport.top+viewport.height/2];
+    to=to||anchor;
+    const old=box.getBoundingClientRect();
+    const x=(anchor[0]-old.left)/Math.max(1,old.width),y=(anchor[1]-old.top)/Math.max(1,old.height);
+    zoom=E.clamp(level,.5,4);fitDisplay();
+    const next=box.getBoundingClientRect();
+    stage.scrollLeft+=next.left+x*next.width-to[0];
+    stage.scrollTop+=next.top+y*next.height-to[1];
   }
   function updateSplit(){
     const value=$('split').value;
@@ -273,7 +296,10 @@
   }
   const showView=mode=>{view=mode;corners=false;update();schedule()};
   for(const button of views)button.onclick=()=>showView(button.dataset.view);
-  $('zoom').onchange=fitDisplay;$('split').oninput=updateSplit;
+  $('zoom-out').onclick=()=>changeZoom(zoom/1.25);
+  $('zoom-in').onclick=()=>changeZoom(zoom*1.25);
+  $('zoom-fit').onclick=()=>changeZoom(1);
+  $('split').oninput=updateSplit;
   window.addEventListener('resize',fitDisplay);
   function applyPreset(name){
     for(const [control] of controls)if(!['strength','border'].includes(control)&&!control.startsWith('stamp'))settings[control]=presets[name]?.[control]||0;
@@ -310,9 +336,24 @@
     }
     rectangle=asRectangle;corners=true;view='after';update();schedule();message('');
   }
+  function selectTab(tab){
+    if(!source||saving)return;
+    activeTab=tab;
+    if(tab==='crop'){corners=true;view='after';update();schedule()}
+    else{commit();showView('after')}
+  }
+  for(const [index,tab] of tabs.entries()){
+    const button=$('tab-'+tab);
+    button.onclick=()=>selectTab(tab);
+    button.onkeydown=event=>{
+      const next={ArrowLeft:(index+tabs.length-1)%tabs.length,ArrowRight:(index+1)%tabs.length,Home:0,End:tabs.length-1}[event.key];
+      if(next===undefined)return;
+      event.preventDefault();selectTab(tabs[next]);$('tab-'+tabs[next]).focus();
+    };
+  }
   $('crop-rectangle').onclick=()=>beginCrop(true);
   $('edit-corners').onclick=()=>beginCrop(false);
-  $('crop-done').onclick=()=>{commit();showView('after');message('切り抜き範囲を確定しました。プリセットを選んで調整できます。')};
+  $('crop-done').onclick=()=>{selectTab('filter');$('tab-filter').focus({preventScroll:true});message('切り抜き範囲を確定しました。プリセットを選んで調整できます。')};
   $('clear-crop').onclick=()=>{settings.crop=E.full();commit();schedule()};
   $('detect').onclick=()=>{
     const image=rotated(180),data=ctx(image).getImageData(0,0,image.width,image.height);
@@ -330,9 +371,30 @@
     return [E.clamp((event.clientX-rect.left)/rect.width,0,1),E.clamp((event.clientY-rect.top)/rect.height,0,1)];
   }
   const grid=$('grid');
-  let drag=null;
+  let drag=null,pinch=null;
+  function touchPair(touches){
+    const [a,b]=touches;
+    return {mid:[(a.clientX+b.clientX)/2,(a.clientY+b.clientY)/2],distance:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)};
+  }
+  const stage=$('stage');
+  stage.addEventListener('touchstart',event=>{
+    if(!source||event.touches.length!==2)return;
+    if(event.cancelable)event.preventDefault();
+    if(drag){settings.crop=drag.previous;drag=null;if(corners)drawCorners()}
+    pinch=touchPair(event.touches);
+  },{passive:false});
+  stage.addEventListener('touchmove',event=>{
+    if(!pinch||event.touches.length!==2)return;
+    if(event.cancelable)event.preventDefault();
+    const next=touchPair(event.touches);
+    if(pinch.distance>0&&next.distance>0)changeZoom(zoom*next.distance/pinch.distance,pinch.mid,next.mid);
+    pinch=next;
+  },{passive:false});
+  const endPinch=event=>{if(event.touches.length===0)pinch=null};
+  stage.addEventListener('touchend',endPinch);
+  stage.addEventListener('touchcancel',endPinch);
   grid.onpointerdown=event=>{
-    if(saving||!corners||!rectangle||drag||event.button!==0)return;
+    if(saving||pinch||!corners||!rectangle||drag||event.button!==0)return;
     drag={id:event.pointerId,start:point(event),previous:settings.crop};
     grid.setPointerCapture(event.pointerId);
   };
@@ -369,7 +431,7 @@
       pointer=event.pointerId;handle.setPointerCapture(pointer);
     };
     handle.onpointermove=event=>{
-      if(event.pointerId!==pointer)return;
+      if(pinch||event.pointerId!==pointer)return;
       const rect=$('grid').getBoundingClientRect();
       moveCorner(i,(event.clientX-rect.left)/rect.width,(event.clientY-rect.top)/rect.height);
     };
@@ -388,12 +450,12 @@
   function restore(to){
     if(!stack[to])return;
     step=to;settings=clone(stack[step]);forgetDownload();
-    if(corners&&rectangle){const [a,b,c,d]=settings.crop;rectangle=a[1]===b[1]&&b[0]===c[0]&&c[1]===d[1]&&d[0]===a[0]}
+    if(rectangle){const [a,b,c,d]=settings.crop;rectangle=a[1]===b[1]&&b[0]===c[0]&&c[1]===d[1]&&d[0]===a[0]}
     try{localStorage.setItem(key,JSON.stringify(encodeSettings(settings)))}catch{}
     update();schedule();
   }
   $('undo').onclick=()=>restore(step-1);$('redo').onclick=()=>restore(step+1);
-  $('reset').onclick=()=>{settings=blank();commit();showView('after');message('元の写真に戻しました。')};
+  $('reset').onclick=()=>{settings=blank();rectangle=true;commit();selectTab('filter');message('元の写真に戻しました。')};
   $('save').onclick=async()=>{
     if(!source||!rendered||saving)return;
     saving=true;$('editor').disabled=true;$('crop-tools').disabled=true;
