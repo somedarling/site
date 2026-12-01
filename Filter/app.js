@@ -96,7 +96,7 @@
     }
     for(const name of ['ratio','size','format','quality','angle'])$(name).value=settings[name];
     for(const [id,button] of presetButtons)button.setAttribute('aria-pressed',String(id===settings.preset));
-    $('preset-current').textContent='選択中：'+(presets[settings.preset]?.label||'補正なし');
+    $('preset-current').textContent='適用中：'+(presets[settings.preset]?.label||'補正なし');
     $('angle-value').value=settings.angle+'°';
     const stamp=settings.stampEnabled;
     $('stamp-toggle').setAttribute('aria-pressed',String(stamp));
@@ -266,7 +266,7 @@
     for(const [control] of controls)if(!['strength','border'].includes(control)&&!control.startsWith('stamp'))settings[control]=presets[name]?.[control]||0;
     if(!settings.strength)settings.strength=70;
     settings.preset=name;commit();showView('after');
-    message(presets[name]?presets[name].label+'を適用しました。強さや各項目を調整できます。':'色と質感の補正を解除しました。');
+    message('');
   }
   $('auto').onclick=()=>applyPreset(settings.preset==='manual'?'natural':settings.preset);
   for(const name of ['ratio','size','format','quality'])$(name).onchange=()=>{settings[name]=$(name).value;commit();showView('after')};
