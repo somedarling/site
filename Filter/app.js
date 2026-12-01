@@ -138,10 +138,10 @@
       $(tab==='crop'?'crop-tools':tab+'-panel').hidden=!source||!selected;
     }
     $('crop-hint').hidden=!corners;
-    $('crop-hint').textContent=rectangle?'写真の上をなぞって四角い枠を作ります。角を動かして微調整できます。':'紙の角に番号を合わせてください。';
+    $('crop-hint').textContent=rectangle?'枠の内側をドラッグして移動し、四隅で大きさを調整できます。':'枠の内側で移動し、四隅を紙の角に合わせます。';
     $('crop-done').hidden=!corners;
     $('clear-crop').hidden=!corners;
-    $('grid').classList.toggle('marquee',corners&&rectangle);
+    $('grid').classList.toggle('marquee',corners);
     for(const button of views)button.setAttribute('aria-pressed',String(!corners&&button.dataset.view===view));
   }
   function fit(image,max){
@@ -244,7 +244,7 @@
   }
   function drawSignature(output,frame){
     const mark=signatureBox(frame);
-    if(mark)ctx(output).drawImage(signature,mark.x,mark.y,mark.w,mark.h);
+    if(mark){const draw=ctx(output);draw.imageSmoothingQuality='high';draw.drawImage(signature,mark.x,mark.y,mark.w,mark.h)}
   }
   function signatureOverlay(){
     const handle=$('signature-handle'),f=previewFrame,mark=f&&signatureBox(f);
@@ -426,19 +426,26 @@
   stage.addEventListener('touchend',endPinch);
   stage.addEventListener('touchcancel',endPinch);
   grid.onpointerdown=event=>{
-    if(saving||pinch||!corners||!rectangle||drag||event.button!==0)return;
-    drag={id:event.pointerId,start:point(event),previous:settings.crop};
+    if(saving||pinch||!corners||drag||event.button!==0)return;
+    const start=point(event),crop=settings.crop;
+    if(!crop.every(([x,y],i)=>{
+      const [nx,ny]=crop[(i+1)%4];
+      return (nx-x)*(start[1]-y)-(ny-y)*(start[0]-x)>=0;
+    }))return;
+    const xs=crop.map(([x])=>x),ys=crop.map(([,y])=>y);
+    drag={id:event.pointerId,start,previous:crop,limits:[-Math.min(...xs),1-Math.max(...xs),-Math.min(...ys),1-Math.max(...ys)]};
     grid.setPointerCapture(event.pointerId);
   };
-  function drawRange(event){
-    const crop=box(...drag.start,...point(event));
-    if(!E.valid(crop))return;
-    settings.crop=crop;drawCorners();
+  function moveFrame(event){
+    const [x,y]=point(event),[left,right,top,bottom]=drag.limits;
+    const dx=E.clamp(x-drag.start[0],left,right),dy=E.clamp(y-drag.start[1],top,bottom);
+    settings.crop=drag.previous.map(([px,py])=>[E.clamp(px+dx,0,1),E.clamp(py+dy,0,1)]);
+    drawCorners();
   }
-  grid.onpointermove=event=>{if(drag?.id===event.pointerId)drawRange(event)};
+  grid.onpointermove=event=>{if(drag?.id===event.pointerId)moveFrame(event)};
   grid.onpointerup=event=>{
     if(drag?.id!==event.pointerId)return;
-    drawRange(event);drag=null;commit();
+    moveFrame(event);drag=null;commit();
   };
   grid.onpointercancel=()=>{
     if(!drag)return;
@@ -521,43 +528,71 @@
     sample.src='./sample.jpg';
   };
   const signatureStatus=text=>{$('signature-status').textContent=text};
-  function restoreSignature(){
-    try{
-      const saved=localStorage.getItem(signatureKey);
-      if(!saved?.startsWith('data:image/png;base64,'))return;
-      const image=new Image(), token=signatureRequest;
-      image.onload=()=>{
-        if(token!==signatureRequest)return;
-        signature=fit(image,640);signatureStatus('記憶済みのサインを使えます。');update();schedule();
+  function signatureStore(mode,operation){
+    return new Promise((resolve,reject)=>{
+      const request=indexedDB.open('kamiiro-signatures',1);
+      request.onupgradeneeded=()=>request.result.createObjectStore('images');
+      request.onerror=()=>reject(request.error);
+      request.onsuccess=()=>{
+        const database=request.result,transaction=database.transaction('images',mode);
+        const entry=operation(transaction.objectStore('images'));
+        transaction.oncomplete=()=>{database.close();resolve(entry.result)};
+        transaction.onabort=()=>{database.close();reject(transaction.error)};
       };
-      image.src=saved;
+    });
+  }
+  async function decodeSignature(value){
+    const url=typeof value==='string'?value:URL.createObjectURL(value);
+    try{
+      const image=new Image();
+      await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src=url});
+      return fit(image,3200);
+    }finally{if(typeof value!=='string')URL.revokeObjectURL(url)}
+  }
+  async function restoreSignature(){
+    const token=signatureRequest;
+    try{
+      let saved;
+      try{saved=await signatureStore('readonly',store=>store.get('current'))}catch{}
+      if(!saved)saved=localStorage.getItem(signatureKey);
+      if(!saved||token!==signatureRequest)return;
+      if(typeof saved==='string'&&!saved.startsWith('data:image/png;base64,'))return;
+      const image=await decodeSignature(saved);
+      if(token!==signatureRequest)return;
+      signature=image;signatureStatus('記憶済みのサインを使えます。');update();schedule();
     }catch{}
   }
   $('signature-file').onchange=async event=>{
     const file=event.target.files[0];event.target.value='';
     if(!file)return;
     if(file.size>20*1024*1024){signatureStatus('20MB以下の画像を選んでください。');return}
-    const token=++signatureRequest,url=URL.createObjectURL(file);
+    const token=++signatureRequest;
     try{
-      const image=new Image();
-      await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src=url});
+      const image=await decodeSignature(file);
       if(token!==signatureRequest)return;
-      signature=fit(image,640);settings.signatureEnabled=true;
+      signature=image;settings.signatureEnabled=true;commit();showView('after');
       try{
-        localStorage.setItem(signatureKey,signature.toDataURL('image/png'));
-        signatureStatus('サイン画像をこのブラウザに記憶しました。');
-      }catch{signatureStatus('端末に記憶できませんでした。開いている間は使えます。')}
-      commit();showView('after');
-    }catch{signatureStatus('サイン画像を開けませんでした。')}
-    finally{URL.revokeObjectURL(url)}
+        await signatureStore('readwrite',store=>store.put(file,'current'));
+        if(token===signatureRequest)signatureStatus('元の画質でサインをこのブラウザに記憶しました。');
+      }catch{if(token===signatureRequest)signatureStatus('端末に記憶できませんでした。開いている間は使えます。')}
+    }catch{if(token===signatureRequest)signatureStatus('サイン画像を開けませんでした。')}
   };
   $('signature-toggle').onclick=()=>{
     settings.signatureEnabled=!settings.signatureEnabled;commit();showView('after');
   };
-  $('signature-forget').onclick=()=>{
-    try{localStorage.removeItem(signatureKey)}
-    catch{signatureStatus('記憶済みのサインを消せませんでした。');return}
-    ++signatureRequest;signature=null;settings.signatureEnabled=false;commit();showView('after');
+  for(const [name,x] of [['signature-bottom-left',6],['signature-bottom-right',94]]){
+    $(name).onclick=()=>{
+      settings.signatureX=x;settings.signatureY=94;commit();showView('after');
+    };
+  }
+  $('signature-forget').onclick=async()=>{
+    const token=++signatureRequest;
+    try{
+      localStorage.removeItem(signatureKey);
+      if('indexedDB' in window)await signatureStore('readwrite',store=>store.delete('current'));
+    }catch{if(token===signatureRequest)signatureStatus('記憶済みのサインを消せませんでした。');return}
+    if(token!==signatureRequest)return;
+    signature=null;settings.signatureEnabled=false;commit();showView('after');
     signatureStatus('記憶済みのサインを外しました。');
   };
   const markHandle=$('signature-handle');
