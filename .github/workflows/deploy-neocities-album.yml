@@ -34,9 +34,10 @@ jobs:
             echo "$response" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x.get("result")=="success", x'
             echo "Uploaded: $remote"
           }
-          upload 'album/index.html' 'public/album/index.html'
           mkdir -p public/album/images
           while IFS= read -r -d '' file; do
             remote="album/${file#public/album/}"
             upload "$remote" "$file"
           done < <(find public/album/images -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.gif' -o -iname '*.webp' \) -print0 | sort -z)
+          # Publish the page only after every referenced image is uploaded.
+          upload 'album/index.html' 'public/album/index.html'
