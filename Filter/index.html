@@ -16,10 +16,10 @@
 <header class="mast"><div class="brand"><span class="mark" aria-hidden="true">▧</span><div><h1>紙いろ</h1><p>アナログ絵の写真補正</p></div></div><span class="device">画像はこの端末内だけで処理</span></header>
 <main>
 <section class="workspace" aria-label="画像プレビュー">
- <div class="section-top"><div><h2>プレビュー</h2><p id="file-name">写真を選ぶとここに表示されます</p></div><label class="button primary file-button">写真を選ぶ<input type="file" id="photo" accept="image/*"></label></div>
+ <div class="section-top"><div><h2>プレビュー</h2><p id="file-name">画像を選ぶとここに表示されます</p></div><div id="change-photo"></div></div>
  <div class="view-bar"><div class="segment" aria-label="表示"><button data-view="before" aria-pressed="false" disabled>元画像</button><button data-view="after" aria-pressed="true" disabled>補正後</button><button data-view="split" aria-pressed="false" disabled>比較</button></div><div class="zoom" role="group" aria-label="写真の表示倍率"><button type="button" id="zoom-out" aria-label="写真を縮小" disabled>−</button><button type="button" id="zoom-fit" aria-label="写真を全体表示" disabled>全体</button><button type="button" id="zoom-in" aria-label="写真を拡大" disabled>＋</button></div></div>
  <div class="stage" id="stage" tabindex="0" aria-label="写真プレビュー">
-  <div class="empty" id="empty"><span aria-hidden="true" class="paper-icon">▱</span><h3>絵の写真を開く</h3><p>写真を選ぶか、ここへドラッグ</p><button id="example">サンプルで試す</button></div>
+  <div class="empty" id="empty"><span aria-hidden="true" class="paper-icon">▱</span><h3>絵の写真を開く</h3><p>画像を選ぶか、ここへドラッグ</p><div class="empty-actions"><label class="button primary file-button" id="photo-picker"><span id="photo-picker-text">画像を選ぶ</span><input type="file" id="photo" accept="image/*"></label><button id="example" class="sample-button" type="button">サンプルで試す</button></div></div>
   <div class="image-box" id="image-box" hidden><canvas id="after" aria-label="補正後のプレビュー"></canvas><canvas id="before" aria-label="元画像のプレビュー" hidden></canvas><span id="divider" aria-hidden="true" hidden></span><div id="corners" hidden><canvas id="grid" aria-hidden="true"></canvas><button class="handle" aria-label="左上の角を動かす">1</button><button class="handle" aria-label="右上の角を動かす">2</button><button class="handle" aria-label="右下の角を動かす">3</button><button class="handle" aria-label="左下の角を動かす">4</button></div></div>
  </div>
  <label id="split-control" hidden>比較位置 <input id="split" type="range" min="0" max="100" value="50"></label>
@@ -27,9 +27,9 @@
  <button type="button" id="tab-crop" role="tab" aria-controls="crop-tools" aria-selected="true">トリミング</button><button type="button" id="tab-filter" role="tab" aria-controls="filter-panel" aria-selected="false" tabindex="-1">フィルタ</button><button type="button" id="tab-stamp" role="tab" aria-controls="stamp-panel" aria-selected="false" tabindex="-1">切手風</button>
  </div>
  <fieldset id="crop-tools" class="crop-tools" role="tabpanel" aria-labelledby="tab-crop" hidden disabled>
- <div class="buttons"><button id="crop-rectangle" aria-pressed="false">四角で切り抜く</button><button id="crop-done" class="primary" hidden>この範囲で加工する</button><button id="clear-crop" hidden>写真全体に戻す</button></div>
+ <div class="buttons"><button id="crop-done" class="primary" hidden>切り抜く</button><button id="clear-crop" hidden>写真全体に戻す</button></div>
  <p class="hint" id="crop-hint" hidden></p>
- <details><summary>自動検出・台形補正・回転</summary><div class="buttons"><button id="detect">紙を自動検出</button><button id="edit-corners" aria-pressed="false">四隅を個別に動かす</button><button id="left" aria-label="左へ90度回転">↶ 90°</button><button id="right" aria-label="右へ90度回転">↷ 90°</button></div><label class="control">傾き <output id="angle-value">0°</output><input id="angle" type="range" min="-20" max="20" step=".25" value="0"></label></details>
+ <details><summary>自動検出・台形補正・回転</summary><div class="buttons"><button id="detect">紙を自動検出</button><button id="edit-corners" aria-pressed="false">四隅を個別に動かす</button><button id="crop-rectangle" aria-pressed="false">長方形に戻す</button><button id="left" aria-label="左へ90度回転">↶ 90°</button><button id="right" aria-label="右へ90度回転">↷ 90°</button></div><label class="control">傾き <output id="angle-value">0°</output><input id="angle" type="range" min="-20" max="20" step=".25" value="0"></label></details>
  </fieldset>
  <p class="status" id="status" role="status">PNG・JPEGなど、ブラウザで開ける写真に対応します。</p>
 </section>

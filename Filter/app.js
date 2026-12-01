@@ -144,9 +144,10 @@
   function load(image,name){
     forgetDownload();source=fit(image,3200);filename=name;geometricCache=null;
     settings=readSettings();$('stamp-details').open=false;stack=[clone(settings)];step=0;view='after';corners=true;rectangle=true;activeTab='crop';
+    $('change-photo').append($('photo-picker'));$('photo-picker-text').textContent='画像を変更';
     $('file-name').textContent=name;$('editor').disabled=false;$('empty').hidden=true;$('image-box').hidden=false;
     zoom=1;$('edit-tabs').hidden=false;$('crop-tools').disabled=false;views.forEach(b=>b.disabled=false);
-    update();schedule();message('写真全体を使う場合も「この範囲で加工する」で進めます。');
+    update();schedule();message('写真全体を使う場合も「切り抜く」で進めます。');
   }
   async function open(file){
     if(!file)return;

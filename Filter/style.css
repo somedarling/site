@@ -105,3 +105,7 @@ footer span{margin-left:10px}
  .stage { height: clamp(235px,48svh,420px); }
  .view-bar { flex-wrap: wrap; }
 }
+
+.empty-actions { display: grid; justify-items: center; gap: 4px; }
+.empty-actions .file-button { padding-inline: 20px; }
+.sample-button { border-color: transparent; background: transparent; color: var(--quiet); font-size: .8rem; text-decoration: underline; text-underline-offset: 3px; }
