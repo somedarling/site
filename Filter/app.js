@@ -33,6 +33,7 @@
   const tabs=['crop','filter','stamp'];
   const views=[...document.querySelectorAll('[data-view]')];
   let source=null, filename='', settings=blank(), stack=[], step=0, view='after', corners=false, rectangle=true, activeTab='crop';
+  let zoom=1;
   let geometricCache, rendered, renderQueue, loadNumber=0, activeDownload=null, saving=false;
   const message=text=>{$('status').textContent=text};
   function schedule(){
@@ -144,7 +145,7 @@
     forgetDownload();source=fit(image,3200);filename=name;geometricCache=null;
     settings=readSettings();$('stamp-details').open=false;stack=[clone(settings)];step=0;view='after';corners=true;rectangle=true;activeTab='crop';
     $('file-name').textContent=name;$('editor').disabled=false;$('empty').hidden=true;$('image-box').hidden=false;
-    $('zoom').disabled=false;$('edit-tabs').hidden=false;$('crop-tools').disabled=false;$('zoom').value='1';views.forEach(b=>b.disabled=false);
+    zoom=1;$('edit-tabs').hidden=false;$('crop-tools').disabled=false;views.forEach(b=>b.disabled=false);
     update();schedule();message('写真全体を使う場合も「この範囲で加工する」で進めます。');
   }
   async function open(file){
@@ -228,11 +229,26 @@
     ctx(output).drawImage(image,0,0);
   }
   function fitDisplay(){
-    const image=$('after'),stage=$('stage'),zoom=corners?1:Number($('zoom').value);
+    const image=$('after'),stage=$('stage');
     if(!image.width||!source)return;
-    const maxWidth=Math.max(1,stage.clientWidth-44),maxHeight=Math.max(180,Math.min(window.innerHeight*.58,590));
+    const maxWidth=Math.max(1,stage.clientWidth-48),maxHeight=Math.max(1,stage.clientHeight-48);
     const width=Math.min(maxWidth,maxHeight*image.width/image.height,image.width);
-    $('image-box').style.width=Math.round(width*zoom)+'px';
+    $('image-box').style.width=Math.max(1,Math.round(width*zoom))+'px';
+    $('zoom-fit').textContent=zoom===1?'全体':Math.round(zoom*100)+'%';
+    $('zoom-fit').disabled=zoom===1;
+    $('zoom-out').disabled=zoom<=.5;$('zoom-in').disabled=zoom>=4;
+  }
+  function changeZoom(level,from,to=from){
+    if(!source)return;
+    const stage=$('stage'),box=$('image-box'),viewport=stage.getBoundingClientRect();
+    const anchor=from||[viewport.left+viewport.width/2,viewport.top+viewport.height/2];
+    to=to||anchor;
+    const old=box.getBoundingClientRect();
+    const x=(anchor[0]-old.left)/Math.max(1,old.width),y=(anchor[1]-old.top)/Math.max(1,old.height);
+    zoom=E.clamp(level,.5,4);fitDisplay();
+    const next=box.getBoundingClientRect();
+    stage.scrollLeft+=next.left+x*next.width-to[0];
+    stage.scrollTop+=next.top+y*next.height-to[1];
   }
   function updateSplit(){
     const value=$('split').value;
@@ -280,7 +296,10 @@
   }
   const showView=mode=>{view=mode;corners=false;update();schedule()};
   for(const button of views)button.onclick=()=>showView(button.dataset.view);
-  $('zoom').onchange=fitDisplay;$('split').oninput=updateSplit;
+  $('zoom-out').onclick=()=>changeZoom(zoom/1.25);
+  $('zoom-in').onclick=()=>changeZoom(zoom*1.25);
+  $('zoom-fit').onclick=()=>changeZoom(1);
+  $('split').oninput=updateSplit;
   window.addEventListener('resize',fitDisplay);
   function applyPreset(name){
     for(const [control] of controls)if(!['strength','border'].includes(control)&&!control.startsWith('stamp'))settings[control]=presets[name]?.[control]||0;
@@ -352,9 +371,30 @@
     return [E.clamp((event.clientX-rect.left)/rect.width,0,1),E.clamp((event.clientY-rect.top)/rect.height,0,1)];
   }
   const grid=$('grid');
-  let drag=null;
+  let drag=null,pinch=null;
+  function touchPair(touches){
+    const [a,b]=touches;
+    return {mid:[(a.clientX+b.clientX)/2,(a.clientY+b.clientY)/2],distance:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)};
+  }
+  const stage=$('stage');
+  stage.addEventListener('touchstart',event=>{
+    if(!source||event.touches.length!==2)return;
+    if(event.cancelable)event.preventDefault();
+    if(drag){settings.crop=drag.previous;drag=null;if(corners)drawCorners()}
+    pinch=touchPair(event.touches);
+  },{passive:false});
+  stage.addEventListener('touchmove',event=>{
+    if(!pinch||event.touches.length!==2)return;
+    if(event.cancelable)event.preventDefault();
+    const next=touchPair(event.touches);
+    if(pinch.distance>0&&next.distance>0)changeZoom(zoom*next.distance/pinch.distance,pinch.mid,next.mid);
+    pinch=next;
+  },{passive:false});
+  const endPinch=event=>{if(event.touches.length===0)pinch=null};
+  stage.addEventListener('touchend',endPinch);
+  stage.addEventListener('touchcancel',endPinch);
   grid.onpointerdown=event=>{
-    if(saving||!corners||!rectangle||drag||event.button!==0)return;
+    if(saving||pinch||!corners||!rectangle||drag||event.button!==0)return;
     drag={id:event.pointerId,start:point(event),previous:settings.crop};
     grid.setPointerCapture(event.pointerId);
   };
@@ -391,7 +431,7 @@
       pointer=event.pointerId;handle.setPointerCapture(pointer);
     };
     handle.onpointermove=event=>{
-      if(event.pointerId!==pointer)return;
+      if(pinch||event.pointerId!==pointer)return;
       const rect=$('grid').getBoundingClientRect();
       moveCorner(i,(event.clientX-rect.left)/rect.width,(event.clientY-rect.top)/rect.height);
     };

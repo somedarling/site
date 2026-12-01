@@ -66,7 +66,8 @@ const PaperStamp=(()=>{
   }
   function draw(output,image,f,fill){
     output.width=f.w;output.height=f.h;
-    const ctx=output.getContext('2d'),x=(f.w-f.sw)/2,y=(f.h-f.sh)/2;
+    const ctx=output.getContext('2d',{alpha:true}),x=(f.w-f.sw)/2,y=(f.h-f.sh)/2;
+    ctx.clearRect(0,0,f.w,f.h);
     outline(ctx,x,y,f.sw,f.sh,f.corners,f.r);
     ctx.save();
     if(f.power){

@@ -17,8 +17,8 @@
 <main>
 <section class="workspace" aria-label="画像プレビュー">
  <div class="section-top"><div><h2>プレビュー</h2><p id="file-name">写真を選ぶとここに表示されます</p></div><label class="button primary file-button">写真を選ぶ<input type="file" id="photo" accept="image/*"></label></div>
- <div class="view-bar"><div class="segment" aria-label="表示"><button data-view="before" aria-pressed="false" disabled>元画像</button><button data-view="after" aria-pressed="true" disabled>補正後</button><button data-view="split" aria-pressed="false" disabled>比較</button></div><label class="zoom">拡大 <select id="zoom" disabled><option value="1">全体</option><option value="2">2倍</option><option value="3">3倍</option></select></label></div>
- <div class="stage" id="stage">
+ <div class="view-bar"><div class="segment" aria-label="表示"><button data-view="before" aria-pressed="false" disabled>元画像</button><button data-view="after" aria-pressed="true" disabled>補正後</button><button data-view="split" aria-pressed="false" disabled>比較</button></div><div class="zoom" role="group" aria-label="写真の表示倍率"><button type="button" id="zoom-out" aria-label="写真を縮小" disabled>−</button><button type="button" id="zoom-fit" aria-label="写真を全体表示" disabled>全体</button><button type="button" id="zoom-in" aria-label="写真を拡大" disabled>＋</button></div></div>
+ <div class="stage" id="stage" tabindex="0" aria-label="写真プレビュー">
   <div class="empty" id="empty"><span aria-hidden="true" class="paper-icon">▱</span><h3>絵の写真を開く</h3><p>写真を選ぶか、ここへドラッグ</p><button id="example">サンプルで試す</button></div>
   <div class="image-box" id="image-box" hidden><canvas id="after" aria-label="補正後のプレビュー"></canvas><canvas id="before" aria-label="元画像のプレビュー" hidden></canvas><span id="divider" aria-hidden="true" hidden></span><div id="corners" hidden><canvas id="grid" aria-hidden="true"></canvas><button class="handle" aria-label="左上の角を動かす">1</button><button class="handle" aria-label="右上の角を動かす">2</button><button class="handle" aria-label="右下の角を動かす">3</button><button class="handle" aria-label="左下の角を動かす">4</button></div></div>
  </div>
