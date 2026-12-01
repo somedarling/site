@@ -1,8 +1,9 @@
 'use strict';
 (() => {
   const $=id=>document.getElementById(id), E=PaperEngine,S=PaperStamp;
+  const oldNatural={brightness:19,contrast:3,balance:40,shadow:30,whiten:15,saturation:5,grain:36};
   const presets={
-    natural:{label:'ナチュラル補正',brightness:19,contrast:3,balance:40,shadow:30,whiten:15,saturation:5,grain:36},
+    natural:{label:'ナチュラル補正',brightness:12,exposure:32,contrast:5,balance:37,temperature:3,shadow:34,whiten:23,vibrance:18,grain:44},
     line:{label:'線画・投稿くっきり',brightness:24,contrast:20,balance:40,whiten:20,shadow:25,saturation:10,sharp:21,noise:6},
     copic:{label:'コピック向け',brightness:20,contrast:11,balance:45,shadow:28,whiten:16,saturation:14,sharp:9},
     watercolor:{label:'水彩向け',brightness:16,contrast:0,balance:27,shadow:20,whiten:9,saturation:2,grain:52},
@@ -11,8 +12,10 @@
   };
   const controls=[
     ['strength','補正の強さ',0,100,'strength-wrap'],
+    ['exposure','露光量',-50,50,'color'],
     ['brightness','明るさ',-45,45,'color'],['contrast','コントラスト',-45,45,'color'],
     ['balance','ホワイトバランス',0,100,'color'],['temperature','色温度（青 −／黄 ＋）',-50,50,'color'],
+    ['vibrance','自然な彩度',-45,45,'color'],
     ['saturation','彩度',-45,45,'color'],
     ['grain','紙目抑制',0,100,'grain-wrap'],
     ['shadow','影を軽減',0,100,'texture'],['whiten','紙を明るく',0,100,'texture'],
@@ -100,6 +103,12 @@
         next.grain=preset.grain;
         if(stored.sharp===(next.preset==='natural'?8:3))next.sharp=0;
         if(next.preset==='natural'&&stored.contrast===5)next.contrast=preset.contrast;
+      }
+      if(stored.preset==='natural'){
+        const colorControls=controls.filter(([, , , , section])=>['color','texture','grain-wrap'].includes(section));
+        if(colorControls.every(([name])=>next[name]===(oldNatural[name]??0))){
+          for(const [name] of colorControls)next[name]=presets.natural[name]??0;
+        }
       }
       for(const name of ['ratio','size','format','quality']){
         if([...$(name).options].some(o=>o.value===stored[name]))next[name]=stored[name];
