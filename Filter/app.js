@@ -330,11 +330,12 @@
     try{
       previewFrame=null;
       const output=$('after'),before=$('before'),split=!corners&&view==='split';
+      output.setAttribute('aria-label',corners?'トリミング範囲':view==='before'?'補正前のプレビュー':'補正後のプレビュー');
       $('image-box').classList.toggle('transparent',settings.stampEnabled&&!corners&&view!=='before');
       before.hidden=!split;$('divider').hidden=!split;$('split-control').hidden=!split;$('corners').hidden=!corners;
       const previewMax=Math.min(1150,Math.max(650,Math.ceil($('stage').clientWidth*1.35)));
       if(corners)showRaw(output,rotated(previewMax));
-      else if(view==='before')showRaw(output,fit(source,previewMax));
+      else if(view==='before')showRaw(output,renderImage(previewMax,false));
       else{
         const image=renderImage(previewMax,true);
         const max=Math.min(previewMax,Number(settings.size));
@@ -351,7 +352,15 @@
       rendered=true;
     }catch{rendered=false;message('プレビューを作れませんでした。小さい写真で試してください。')}
   }
-  const showView=mode=>{view=mode;corners=false;update();schedule()};
+  function resetViewport(){
+    zoom=1;
+    $('stage').scrollLeft=0;
+    $('stage').scrollTop=0;
+  }
+  const showView=mode=>{
+    if(corners)resetViewport();
+    view=mode;corners=false;update();schedule();
+  };
   for(const button of views)button.onclick=()=>showView(button.dataset.view);
   $('zoom-out').onclick=()=>changeZoom(zoom/1.25);
   $('zoom-in').onclick=()=>changeZoom(zoom*1.25);
@@ -402,7 +411,7 @@
   function selectTab(tab){
     if(!source||saving)return;
     activeTab=tab;
-    if(tab==='crop'){corners=true;view='after';update();schedule()}
+    if(tab==='crop'){if(!corners)resetViewport();corners=true;view='after';update();schedule()}
     else{commit();showView('after')}
   }
   for(const [index,tab] of tabs.entries()){
@@ -416,7 +425,7 @@
   }
   $('crop-rectangle').onclick=()=>beginCrop(true);
   $('edit-corners').onclick=()=>beginCrop(false);
-  $('crop-done').onclick=()=>{selectTab('filter');$('tab-filter').focus({preventScroll:true});message('切り抜き範囲を確定しました。プリセットを選んで調整できます。')};
+  $('crop-done').onclick=()=>{selectTab('filter');$('tab-filter').focus({preventScroll:true});message('切り抜いた画像を表示しています。範囲は「トリミング」で広げられます。')};
   $('clear-crop').onclick=()=>{settings.crop=E.full();commit();schedule()};
   $('detect').onclick=()=>{
     const image=rotated(180),data=ctx(image).getImageData(0,0,image.width,image.height);
