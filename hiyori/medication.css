@@ -1,0 +1,28 @@
+.med-card{margin:0 0 14px;padding:9px 10px;background:#f1f8f4;border:1px solid #d7e4d8;border-radius:13px}
+.med-card h3,.med-card p,.med-card small{margin:0}
+.med-card h3{font-size:.97rem}
+.med-card button,#med-dialog button{min-height:44px}
+.med-card #med-settings{padding:5px 10px;font-size:.85rem}
+.med-note,.med-card small{display:block;font-size:.8rem;color:#52675d;line-height:1.45}
+#med-status{color:#9a3540;margin-top:3px}
+#med-status:empty{display:none}
+.med-type{font-size:.8rem;margin-top:6px!important;font-weight:700;color:#315c4d}
+.med-drug{margin:5px 0 8px}
+.med-name{display:block;font-size:.92rem;overflow-wrap:anywhere}
+.med-slots{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0}
+.med-slots button{flex:1 1 72px;max-width:150px;padding:4px;line-height:1.25;font-size:.8rem}
+.med-slots button[aria-pressed=true]{background:#d4ebdf;color:#205443;border-color:#8dbba6}
+.med-slots button span{display:block}
+.med-card summary{cursor:pointer;min-height:36px;display:flex;align-items:center;font-size:.83rem}
+#med-history-list p{margin:4px 0}
+#med-dialog h2,#med-dialog h3{margin:.4rem 0}
+#med-dialog{width:min(94%,560px)}
+#med-form>button{margin:5px 0}
+.med-editor{margin:8px 0;padding:8px;border:1px solid #d7e4d8;border-radius:10px}
+.med-editor legend{font-weight:650}
+.med-field{display:grid;gap:3px;margin:5px 0;font-size:.83rem;min-width:0}
+.med-field input,.med-field select{width:100%;min-height:44px}
+.med-editor .med-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:6px}
+.med-time{display:grid;grid-template-columns:minmax(100px,1fr) minmax(100px,1fr);align-items:center;gap:4px;font-size:.83rem}
+.med-time input[type=checkbox]{accent-color:#27866d}
+.med-time input[type=time]{width:100%;min-height:44px}
