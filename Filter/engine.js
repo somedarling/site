@@ -152,7 +152,11 @@ const PaperEngine = (() => {
           [cr,cg,cb]=color;
         }else lift+=naturalLift[Math.round(light)]*amount;
       }
-      const target=light+lift+exposure;
+      // Share Natural's highlight roll-off while leaving the other
+      // presets' color corrections and contrast independent.
+      if(s.paperLift)lift+=naturalLift[Math.round(light)]*s.paperLift*.01*amount*(.79+.21*neutral);
+      const adjustment=lift+exposure;
+      const target=light+(s.paperLift?Math.min(adjustment,headroom*.86,Math.max(0,headroom-.51)):adjustment);
       const vibrance=(s.vibrance||0)*.021*clamp(chroma/13,0,1)*clamp(1-chroma/215,0,1);
       const sat=1+(s.saturation*.009+vibrance)*amount;
       const dr=cr*sat+r*(profile?profile.gain[0]-1:0)*bal+warm;
