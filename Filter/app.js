@@ -4,9 +4,10 @@
   const previousNatural=[
     {brightness:19,contrast:3,balance:40,shadow:30,whiten:15,saturation:5,grain:36},
     {brightness:12,exposure:32,contrast:5,balance:37,temperature:3,shadow:34,whiten:23,vibrance:18,grain:44},
+    {brightness:8,exposure:17,contrast:2,balance:35,temperature:1,shadow:27,whiten:14,vibrance:13,grain:44},
   ];
   const presets={
-    natural:{label:'ナチュラル補正',brightness:8,exposure:17,contrast:2,balance:35,temperature:1,shadow:27,whiten:14,vibrance:13,grain:44},
+    natural:{label:'ナチュラル補正',balance:31,shadow:12,vibrance:3,grain:44},
     line:{label:'線画・投稿くっきり',brightness:24,contrast:20,balance:40,whiten:20,shadow:25,saturation:10,sharp:21,noise:6},
     copic:{label:'コピック向け',brightness:20,contrast:11,balance:45,shadow:28,whiten:16,saturation:14,sharp:9},
     watercolor:{label:'水彩向け',brightness:16,contrast:0,balance:27,shadow:20,whiten:9,saturation:2,grain:52},
@@ -34,7 +35,7 @@
   ];
   const key='kamiiro:settings:1', signatureKey='kamiiro:signature:1', angles=[-20,20], geometry=()=>({turn:0,angle:0,crop:E.full()});
   const blank=()=>({...Object.fromEntries(controls.map(([name])=>[name,0])),strength:70,border:0,signatureEnabled:false,signatureSize:24,signatureX:94,signatureY:94,stampWidth:9,stampTooth:2.5,stampRound:0.5,stampOpacity:50,stampEnabled:false,stampShadow:false,stampColor:'white',stampCustom:'#718c84',preset:'manual',ratio:'original',size:'3200',format:'png',quality:'0.95',...geometry()});
-  const encodeSettings=s=>Object.fromEntries([...controls.map(([name])=>name),'preset','ratio','size','format','quality','stampEnabled','stampShadow','stampColor','stampCustom','signatureEnabled'].map(name=>[name,s[name]]));
+  const encodeSettings=s=>Object.fromEntries([...controls.map(([name])=>name),'preset','naturalProfile','ratio','size','format','quality','stampEnabled','stampShadow','stampColor','stampCustom','signatureEnabled'].map(name=>[name,s[name]]));
   const canvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
   const ctx=c=>c.getContext('2d',{willReadFrequently:true});
   const clone=value=>JSON.parse(JSON.stringify(value));
@@ -84,33 +85,37 @@
     button.onclick=()=>applyPreset(id);
     $('preset-options').append(button);presetButtons.set(id,button);
   }
+  const toneControls=controls.filter(control=>['color','texture','grain-wrap'].includes(control[4]));
+  function setPreset(target,name){
+    for(const [control] of toneControls)target[control]=presets[name]?.[control]??0;
+    target.preset=name;
+    target.naturalProfile=name==='natural';
+    return target;
+  }
   function readSettings(){
     const next=blank();
     try{
       const stored=JSON.parse(localStorage.getItem(key));
-      if(!stored||typeof stored!=='object')return next;
+      if(!stored||typeof stored!=='object')return setPreset(next,'natural');
       for(const [name,,min,max] of controls)if(Number.isFinite(stored[name]))next[name]=E.clamp(stored[name],min,max);
       for(const name of ['stampEnabled','stampShadow','signatureEnabled'])if(typeof stored[name]==='boolean')next[name]=stored[name];
       if(['white','auto','custom'].includes(stored.stampColor))next.stampColor=stored.stampColor;
       if(/^#[0-9a-f]{6}$/i.test(stored.stampCustom))next.stampCustom=stored.stampCustom;
       if(presetButtons.has(stored.preset))next.preset=stored.preset;
       const replacement=stored.preset==='pastel'?'natural':stored.preset==='social'?'line':null;
-      if(replacement){
-        next.preset=replacement;
-        for(const [name] of controls){
-          if(!['strength','border'].includes(name)&&!name.startsWith('stamp')&&!name.startsWith('signature'))next[name]=presets[replacement][name]||0;
+      if(replacement)setPreset(next,replacement);
+      if(!Number.isFinite(stored.grain)&&['natural','watercolor'].includes(next.preset)&&!replacement){
+        next.grain=presets[next.preset].grain;
+        if(stored.sharp===(next.preset==='natural'?8:3))next.sharp=0;
+        if(next.preset==='natural'){
+          next.grain=previousNatural[0].grain;
+          if(stored.contrast===5)next.contrast=previousNatural[0].contrast;
         }
       }
-      if(!Number.isFinite(stored.grain)&&['natural','watercolor'].includes(next.preset)){
-        const preset=presets[next.preset];
-        next.grain=preset.grain;
-        if(stored.sharp===(next.preset==='natural'?8:3))next.sharp=0;
-        if(next.preset==='natural'&&stored.contrast===5)next.contrast=previousNatural[0].contrast;
-      }
       if(stored.preset==='natural'){
-        const colorControls=controls.filter(([, , , , section])=>['color','texture','grain-wrap'].includes(section));
-        if(previousNatural.some(preset=>colorControls.every(([name])=>next[name]===(preset[name]??0)))){
-          for(const [name] of colorControls)next[name]=presets.natural[name]??0;
+        next.naturalProfile=stored.naturalProfile===true;
+        if(!next.naturalProfile&&previousNatural.some(preset=>toneControls.every(([name])=>next[name]===(preset[name]??0)))){
+          setPreset(next,'natural');
         }
       }
       for(const name of ['ratio','size','format','quality']){
@@ -169,7 +174,9 @@
     ctx(result).drawImage(image,0,0,result.width,result.height);
     return result;
   }
+  let autoApplied=false;
   function load(image,name){
+    autoApplied=false;
     forgetDownload();source=fit(image,3200);filename=name;geometricCache=null;
     settings=readSettings();$('stamp-details').open=false;stack=[clone(settings)];step=0;view='after';corners=true;rectangle=true;activeTab='crop';
     $('change-photo').append($('photo-picker'));$('example').hidden=true;$('photo-picker-text').textContent='写真を変更';
@@ -352,12 +359,16 @@
   $('split').oninput=updateSplit;
   window.addEventListener('resize',fitDisplay);
   function applyPreset(name){
-    for(const [control] of controls)if(!['strength','border'].includes(control)&&!control.startsWith('stamp')&&!control.startsWith('signature'))settings[control]=presets[name]?.[control]||0;
+    setPreset(settings,name);
     if(!settings.strength)settings.strength=70;
-    settings.preset=name;commit();showView('after');
+    commit();showView('after');
     message('');
   }
-  $('auto').onclick=()=>applyPreset(settings.preset==='manual'?'natural':settings.preset);
+  $('auto').onclick=()=>{
+    const name=(!autoApplied||settings.preset==='manual')?'natural':settings.preset;
+    autoApplied=true;
+    applyPreset(name);
+  };
   for(const name of ['ratio','size','format','quality'])$(name).onchange=()=>{settings[name]=$(name).value;commit();showView('after')};
   const showStamp=()=>{commit();showView('after')};
   $('stamp-toggle').onclick=()=>{settings.stampEnabled=!settings.stampEnabled;showStamp()};
