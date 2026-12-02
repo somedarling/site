@@ -143,20 +143,19 @@ function renderWeather() {
  }
  const key=cacheKey(selected),record=cache.get(key),weather=forecastSummary(record?.data);
  const opened=$('forecast-details')?.open||false;
- let body='<p class="muted">天気を取得中…</p>',details='';
+ let body='<p class="muted">天気を取得中…</p>',meta='';
  if(weather){
   const {umbrella,clothes,laundry}=advice(weather);
-  body=`<div class="row"><span class="temp">${number(weather.current,'°C')}</span><span class="forecast-line">${description(weather.code)} ／ ☂ ${number(weather.rain,'%')}</span></div>
-   <p class="forecast-line">最高 ${number(weather.high,'°')}${delta(weather.highDelta)} ／ 最低 ${number(weather.low,'°')}${delta(weather.lowDelta)}</p>`;
-  details=`<p class="forecast-line">湿度 ${number(weather.humidity,'%')} ／ 気圧 ${number(weather.pressure,' hPa')}</p>
-   <ul class="forecast-advice"><li>☂ ${umbrella}</li><li>👕 ${clothes}</li><li>🧺 ${laundry}</li></ul>
-   <p class="forecast-meta">${weatherTime.format(record.at)} 取得 · 現地 ${escape(weather.date)}</p>`;
+  body=`<div class="weather-values"><span class="temp">${number(weather.current,'°C')}</span><span class="forecast-line">${description(weather.code)} ／ 雨 ${number(weather.rain,'%')}</span>
+   <p class="forecast-line">最高 ${number(weather.high,'°')}${delta(weather.highDelta)} ／ 最低 ${number(weather.low,'°')}${delta(weather.lowDelta)}</p></div>
+   <ul class="forecast-advice" aria-label="生活アドバイス"><li>☂ ${umbrella}</li><li>👕 ${clothes}</li><li>🧺 ${laundry}</li></ul>`;
+  meta=`湿度 ${number(weather.humidity,'%')} ／ 気圧 ${number(weather.pressure,' hPa')}<br>${weatherTime.format(record.at)} 取得 · 現地 ${escape(weather.date)}`;
  }
  if(errors.has(key))body=(weather?body:'')+'<p class="forecast-line error">'+(weather?'更新できず、前回取得した天気を表示しています。':'天気を取得できませんでした。')+'</p>';
  const id=escape(selected.id);
- $('weather').innerHTML=`<article>${body}<details class="forecast-details" id="forecast-details" ${opened?'open':''}>
- <summary>生活アドバイス・地点設定</summary>${details}<div class="row"><button class="small" data-place="edit" data-id="${id}">地点を編集</button>
- <button class="small" data-place="delete" data-id="${id}">地点を削除</button></div></details></article>`;
+ $('weather').innerHTML=`<article>${body}<div class="weather-footer"><small class="forecast-meta">${meta}</small><details class="forecast-details" id="forecast-details" ${opened?'open':''}>
+ <summary>地点設定</summary><div class="row"><button class="small" data-place="edit" data-id="${id}">地点を編集</button>
+ <button class="small" data-place="delete" data-id="${id}">地点を削除</button></div></details></div></article>`;
 }
 $('weather-place').onchange=event=>{selectedPlace=event.target.value;renderWeather();};
 async function refresh() {
