@@ -109,11 +109,11 @@ const PaperEngine = (() => {
     const rawHue=max===r?(g-b)/chroma:max===g?2+(b-r)/chroma:4+(r-g)/chroma;
     const hue=((rawHue+6)%6)*60;
     const blue=hueBand(hue,217,40),teal=hueBand(hue,170,31),pink=hueBand(hue,344,31);
-    const wash=hueBand(hue,30,25)*clamp((light-125)/70,0,1);
+    const wash=hueBand(hue,30,29)*clamp((light-104)/65,0,1);
     const pigmented=clamp((chroma-12)/38,0,1);
-    const colorGain=.035+.15*teal+.36*blue+.15*pink+.08*wash;
+    const colorGain=.035+.15*teal+.36*blue+.15*pink+.10*wash;
     const boost=1+pigmented*colorGain*clamp((255-chroma)/100,0,1)*amount;
-    const angle=(hue-pigmented*(7*blue+4*teal+3*pink+2*wash)*amount+360)%360;
+    const angle=(hue-pigmented*(7*blue+4*teal+3*pink+7*wash)*amount+360)%360;
     const part=angle/60,side=chroma*(1-Math.abs(part%2-1));
     let rr=0,gg=0,bb=0;
     switch(Math.floor(part)){
