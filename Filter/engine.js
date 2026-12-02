@@ -95,9 +95,43 @@ const PaperEngine = (() => {
     const c=p.map[b*p.grid+i]*(1-u+i)+p.map[b*p.grid+r]*(u-i);
     return clamp(p.white-a*(1-v+j)-c*(v-j),0,65);
   }
+  // The lift is deliberately smaller for ink and rolls off on bright paper.
+  const tonePoints=[[0,0],[36,3],[75,13],[120,23],[168,31],[205,32],[225,27],[241,15],[255,0]];
+  const naturalLift=Float32Array.from({length:256},(_,level)=>{
+    const end=tonePoints.findIndex(([x])=>x>=level);
+    if(end<=0)return 0;
+    const [x0,y0]=tonePoints[end-1],[x1,y1]=tonePoints[end];
+    return y0+(y1-y0)*(level-x0)/(x1-x0);
+  });
+  const hueBand=(hue,center,width)=>clamp(1-Math.min(Math.abs(hue-center),360-Math.abs(hue-center))/width,0,1);
+  function naturalColor(r,g,b,chroma,light,amount,out){
+    const max=Math.max(r,g,b);
+    const rawHue=max===r?(g-b)/chroma:max===g?2+(b-r)/chroma:4+(r-g)/chroma;
+    const hue=((rawHue+6)%6)*60;
+    const blue=hueBand(hue,217,40),teal=hueBand(hue,170,31),pink=hueBand(hue,344,31);
+    const wash=hueBand(hue,30,25)*clamp((light-125)/70,0,1);
+    const pigmented=clamp((chroma-12)/38,0,1);
+    const colorGain=.035+.15*teal+.36*blue+.15*pink+.08*wash;
+    const boost=1+pigmented*colorGain*clamp((255-chroma)/100,0,1)*amount;
+    const angle=(hue-pigmented*(7*blue+4*teal+3*pink+2*wash)*amount+360)%360;
+    const part=angle/60,side=chroma*(1-Math.abs(part%2-1));
+    let rr=0,gg=0,bb=0;
+    switch(Math.floor(part)){
+      case 0: rr=chroma;gg=side;break;
+      case 1: rr=side;gg=chroma;break;
+      case 2: gg=chroma;bb=side;break;
+      case 3: gg=side;bb=chroma;break;
+      case 4: rr=side;bb=chroma;break;
+      case 5: rr=chroma;bb=side;break;
+    }
+    const neutral=luma(rr,gg,bb);
+    out[0]=(rr-neutral)*boost;out[1]=(gg-neutral)*boost;out[2]=(bb-neutral)*boost;
+    return (1-pigmented*(.17+.45*blue))*naturalLift[Math.round(light)]*amount;
+  }
   function tone(data,w,h,settings,profile=paper(data,w,h),grainScale=1) {
     const s=settings, amount=s.strength/100;
     if(!amount)return;
+    const natural=settings.naturalProfile===true, color=[0,0,0];
     for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i+=4){
       const r=data[i],g=data[i+1],b=data[i+2],light=luma(r,g,b),chroma=Math.max(r,g,b)-Math.min(r,g,b);
       const neutral=clamp(1-chroma/65,0,1);
@@ -111,12 +145,19 @@ const PaperEngine = (() => {
       const headroom=255-light;
       const exposure=(s.exposure||0)*.011*amount*Math.sqrt(light*headroom)
         *clamp((light-15)/70,0,1)*headroom/(headroom+16);
+      let cr=r-light,cg=g-light,cb=b-light;
+      if(natural){
+        if(chroma>12){
+          lift+=naturalColor(r,g,b,chroma,light,amount,color);
+          [cr,cg,cb]=color;
+        }else lift+=naturalLift[Math.round(light)]*amount;
+      }
       const target=light+lift+exposure;
       const vibrance=(s.vibrance||0)*.021*clamp(chroma/13,0,1)*clamp(1-chroma/215,0,1);
       const sat=1+(s.saturation*.009+vibrance)*amount;
-      const dr=(r-light)*sat+r*(profile?profile.gain[0]-1:0)*bal+warm;
-      const dg=(g-light)*sat+g*(profile?profile.gain[1]-1:0)*bal;
-      const db=(b-light)*sat+b*(profile?profile.gain[2]-1:0)*bal-warm;
+      const dr=cr*sat+r*(profile?profile.gain[0]-1:0)*bal+warm;
+      const dg=cg*sat+g*(profile?profile.gain[1]-1:0)*bal;
+      const db=cb*sat+b*(profile?profile.gain[2]-1:0)*bal-warm;
       const hi=Math.max(dr,dg,db),lo=Math.min(dr,dg,db);
       const center=clamp(target,0,255);
       const gamut=Math.min(1,hi>0?(255-center)/hi:1,lo<0?center/-lo:1);
