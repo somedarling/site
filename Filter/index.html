@@ -7,10 +7,10 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>紙いろ｜アナログ絵の写真補正</title>
-<link rel="stylesheet" href="./style.css?v=21">
-<script src="./engine.js?v=21" defer></script>
-<script src="./stamp.js?v=21" defer></script>
-<script src="./app.js?v=21" defer></script>
+<link rel="stylesheet" href="./style.css?v=22">
+<script src="./engine.js?v=22" defer></script>
+<script src="./stamp.js?v=22" defer></script>
+<script src="./app.js?v=22" defer></script>
 </head>
 <body>
 <header class="mast"><div class="brand"><span class="mark" aria-hidden="true">▧</span><div><h1>紙いろ</h1><p>アナログ絵の写真補正</p></div></div><span class="device">画像はこの端末内だけで処理</span></header>
@@ -27,7 +27,7 @@
  <button type="button" id="tab-crop" role="tab" aria-controls="crop-tools" aria-selected="true">トリミング</button><button type="button" id="tab-filter" role="tab" aria-controls="filter-panel" aria-selected="false" tabindex="-1">フィルタ</button><button type="button" id="tab-stamp" role="tab" aria-controls="stamp-panel" aria-selected="false" tabindex="-1">切手風</button><button type="button" id="tab-signature" role="tab" aria-controls="signature-panel" aria-selected="false" tabindex="-1">サイン</button>
  </div>
  <fieldset id="crop-tools" class="crop-tools" role="tabpanel" aria-labelledby="tab-crop" hidden disabled>
- <div class="buttons"><button id="crop-done" class="primary" hidden>切り抜く</button><button id="clear-crop" hidden>写真全体に戻す</button></div>
+ <div class="buttons"><button id="crop-done" class="primary" hidden>切り抜く</button><button id="clear-crop" hidden>写真全体に戻す</button><button id="crop-context" type="button" hidden>元写真を表示</button></div>
  <p class="hint" id="crop-hint" hidden></p>
  <details><summary>自動検出・台形補正・回転</summary><div class="buttons"><button id="detect">紙を自動検出</button><button id="edit-corners" aria-pressed="false">四隅を個別に動かす</button><button id="crop-rectangle" aria-pressed="false">長方形に戻す</button></div><label class="control">傾き <output id="angle-value">0°</output><input id="angle" type="range" min="-20" max="20" step=".25" value="0"></label></details>
  </fieldset>
