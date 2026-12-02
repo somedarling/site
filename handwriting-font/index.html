@@ -5,14 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>文字工房 — 手書きフォント制作</title>
-<link rel="stylesheet" href="style.css">
-<script defer src="engine.bundle.js"></script>
-<script defer src="app.js"></script>
+<link rel="stylesheet" href="style.css?v=3">
+<script defer src="engine.bundle.js?v=3"></script>
+<script defer src="app.js?v=3"></script>
 </head>
 <body>
+<noscript><p>この画面では文字工房を実行できません。Safariなどのブラウザで公開ページを開いてください。 <a href="https://somedarling.github.io/site/handwriting-font/">文字工房の公開ページ</a></p></noscript>
 <header class="top">
  <div class="identity"><span class="brand" aria-hidden="true">あ</span><div><h1>文字工房</h1><p>手書きフォント制作</p></div></div>
- <div class="project-actions"><span id="status" role="status">制作データを読み込み中…</span><button id="retry" hidden>保存を再試行</button><button id="backup">JSON保存</button><button id="import">JSON読み込み</button><input type="file" id="import-file" accept=".json,application/json" hidden></div>
+ <div class="project-actions"><span id="status" role="status">制作データを読み込み中…</span><button id="retry" hidden>保存を再試行</button><button id="backup">JSON保存</button><label class="file-choice" for="import-file"><input type="file" id="import-file" disabled><span>JSON読み込み</span></label></div>
 </header>
 <main>
 <section class="project" aria-label="フォントの設定">
@@ -40,11 +41,12 @@
     <div class="paper"><div class="guides" id="guide-layer" aria-hidden="true"><span id="ghost"></span><i class="frame"></i><i class="center-x"></i><i class="center-y"></i><i class="baseline"></i></div><canvas id="ink" width="768" height="768" aria-label="文字を直接描くキャンバス"></canvas></div>
     <p class="help">枠と中心線を目安に、ペン・指・マウスで描けます。</p>
    </div><div class="options">
-    <label class="slider">線の太さ <output id="width-value"></output><input type="range" id="width" min="6" max="100" step="1"></label>
+    <label class="slider">ペンの太さ <output id="width-value"></output><input type="range" id="width" min="6" max="100" step="1"></label>
+    <label class="slider">消しゴムの太さ <output id="eraserWidth-value"></output><input type="range" id="eraserWidth" min="6" max="100" step="1"></label>
     <label class="check"><input id="pressure" type="checkbox"> 筆圧を使う</label>
     <label class="check"><input id="guides" type="checkbox"> ガイドを表示</label>
     <details open><summary>字形の配置</summary>
-    <p class="help">位置・大きさ・文字幅は試し打ちとTTFに反映されます。</p>
+    <p class="help">位置・回転・大きさ・文字幅は「書き出し時の字形」とTTFに反映されます。</p>
     <div id="metrics"></div>
     <div class="placement"><span>書き出し時の字形</span><span id="placement-glyph" aria-hidden="true">—</span></div>
     <button id="reset-metrics">配置を戻す</button></details>
@@ -53,7 +55,7 @@
    </div></div>
   </section>
   <section class="card preview" aria-labelledby="preview-title">
-   <div class="heading"><h2 id="preview-title">試し打ち</h2><button id="font-open">TTFを読み込む</button><input type="file" id="font-file" accept=".ttf,font/ttf" hidden></div>
+   <div class="heading"><h2 id="preview-title">試し打ち</h2><label class="file-choice" for="font-file"><input type="file" id="font-file"><span>TTFを読み込む</span></label></div>
    <div class="preview-tools"><button id="use-project" hidden>制作中のフォントに戻す</button><span id="preview-status" role="status"></span></div>
    <label for="sample">試したい文章</label><textarea id="sample" rows="2" maxlength="1000">あいうえお、こんにちは。
 手書きの文字で 123</textarea>
