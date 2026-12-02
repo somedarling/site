@@ -20,7 +20,7 @@ let ready = false, db, storedRevision = 0, dirty = false, saving = null, saveTim
 let currentFont = null, external = false, previewTimer, previewVersion = 0;
 const undo = new Map(), redo = new Map();
 const glyph = () => project.glyphs[character] || H.blank();
-const hasInk = char => Boolean(project.glyphs[char]?.strokes.some(stroke => stroke.tool === 'pen'));
+const hasInk = char => Boolean(project.glyphs[char]?.strokes.some(stroke => stroke.tool !== 'eraser'));
 const metricLabels = {x: '左右位置', y: '上下位置', rotate: '回転', scale: '大きさ', advance: '文字幅'};
 const metricOutput = (key, value) => key === 'scale' ? value + '%' : key === 'rotate' ? value + '°' : String(value);
 for (const [key, [min, max, step]] of Object.entries(H.metricLimits)) {
@@ -259,23 +259,29 @@ for (const key of ['guides','pressure','width','eraserWidth']) {
   changed();
  });
 }
-for (const id of ['pen', 'eraser']) $(id).onclick = () => {
+for (const id of ['pen', 'pencil', 'eraser']) $(id).onclick = () => {
  tool = id;
- for (const candidate of ['pen', 'eraser']) $(candidate).setAttribute('aria-pressed', candidate === id);
+ for (const candidate of ['pen', 'pencil', 'eraser']) $(candidate).setAttribute('aria-pressed', candidate === id);
 };
 function drawPart(stroke, point, previous) {
+ const points = stroke.tool === 'pencil'
+  ? H.pencilPoints(previous, point, stroke.width)
+  : previous ? [previous, point] : [point];
  ctx.globalCompositeOperation = stroke.tool === 'eraser' ? 'destination-out' : 'source-over';
  ctx.fillStyle = '#272137';
- if (previous) {
-  const corners = H.bridge(previous, point, stroke.width);
-  if (corners) {
-   ctx.beginPath();
-   ctx.moveTo(...corners[0]);
-   for (const corner of corners.slice(1)) ctx.lineTo(...corner);
-   ctx.fill();
+ for (let i = previous ? 1 : 0; i < points.length; i++) {
+  const point = points[i], previous = points[i - 1];
+  if (previous) {
+   const corners = H.bridge(previous, point, stroke.width);
+   if (corners) {
+    ctx.beginPath();
+    ctx.moveTo(...corners[0]);
+    for (const corner of corners.slice(1)) ctx.lineTo(...corner);
+    ctx.fill();
+   }
   }
+  ctx.beginPath(); ctx.arc(point[0], point[1], H.radius(stroke.width, point[2]), 0, 2 * Math.PI); ctx.fill();
  }
- ctx.beginPath(); ctx.arc(point[0], point[1], H.radius(stroke.width, point[2]), 0, 2 * Math.PI); ctx.fill();
  ctx.globalCompositeOperation = 'source-over';
 }
 ctx.setTransform(canvas.width / H.SIZE, 0, 0, canvas.height / H.SIZE, 0, 0);
@@ -360,7 +366,7 @@ function fontBuild(snapshot, selected, cancelSignal) {
   });
  }
  return new Promise((resolve, reject) => {
-  const worker = new Worker('font-worker.js?v=3');
+  const worker = new Worker('font-worker.js?v=4');
   const stop = () => { worker.terminate(); cancelSignal?.removeEventListener('abort', abort); };
   const abort = () => { stop(); reject(new DOMException('Aborted', 'AbortError')); };
   if (cancelSignal?.aborted) { abort(); return; }

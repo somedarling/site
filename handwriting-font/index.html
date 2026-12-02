@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>文字工房 — 手書きフォント制作</title>
-<link rel="stylesheet" href="style.css?v=3">
-<script defer src="engine.bundle.js?v=3"></script>
-<script defer src="app.js?v=3"></script>
+<link rel="stylesheet" href="style.css?v=4">
+<script defer src="engine.bundle.js?v=4"></script>
+<script defer src="app.js?v=4"></script>
 </head>
 <body>
 <noscript><p>この画面では文字工房を実行できません。Safariなどのブラウザで公開ページを開いてください。 <a href="https://somedarling.github.io/site/handwriting-font/">文字工房の公開ページ</a></p></noscript>
@@ -34,14 +34,14 @@
   <section class="card drawing" aria-labelledby="drawing-title">
    <div class="heading"><h2 id="drawing-title">字形を描く</h2><span class="chip" id="current"></span></div>
    <div class="tools">
-    <div class="tool-group" aria-label="描画ツール"><button id="pen" type="button" aria-pressed="true">ペン</button><button id="eraser" type="button" aria-pressed="false">消しゴム</button></div>
+    <div class="tool-group" aria-label="描画ツール"><button id="pen" type="button" aria-pressed="true">ペン</button><button id="pencil" type="button" aria-pressed="false">鉛筆</button><button id="eraser" type="button" aria-pressed="false">消しゴム</button></div>
     <button id="undo" type="button">取り消す</button><button id="redo" type="button">やり直す</button>
    </div>
    <div class="drawing-layout"><div>
     <div class="paper"><div class="guides" id="guide-layer" aria-hidden="true"><span id="ghost"></span><i class="frame"></i><i class="center-x"></i><i class="center-y"></i><i class="baseline"></i></div><canvas id="ink" width="768" height="768" aria-label="文字を直接描くキャンバス"></canvas></div>
     <p class="help">枠と中心線を目安に、ペン・指・マウスで描けます。</p>
    </div><div class="options">
-    <label class="slider">ペンの太さ <output id="width-value"></output><input type="range" id="width" min="6" max="100" step="1"></label>
+    <label class="slider">ペン・鉛筆の太さ <output id="width-value"></output><input type="range" id="width" min="6" max="100" step="1"></label>
     <label class="slider">消しゴムの太さ <output id="eraserWidth-value"></output><input type="range" id="eraserWidth" min="6" max="100" step="1"></label>
     <label class="check"><input id="pressure" type="checkbox"> 筆圧を使う</label>
     <label class="check"><input id="guides" type="checkbox"> ガイドを表示</label>
