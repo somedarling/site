@@ -1,4 +1,4 @@
-importScripts('engine.bundle.js');
+importScripts('engine.bundle.js?v=3');
 self.onmessage = async ({data: {project, selected}}) => {
  try {
   const result = await Handwriting.buildFont(project, selected);

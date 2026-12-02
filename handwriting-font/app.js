@@ -21,8 +21,8 @@ let currentFont = null, external = false, previewTimer, previewVersion = 0;
 const undo = new Map(), redo = new Map();
 const glyph = () => project.glyphs[character] || H.blank();
 const hasInk = char => Boolean(project.glyphs[char]?.strokes.some(stroke => stroke.tool === 'pen'));
-const metricLabels = {x: '左右位置', y: '上下位置', scale: '大きさ', advance: '文字幅'};
-const metricOutput = (key, value) => key === 'scale' ? value + '%' : String(value);
+const metricLabels = {x: '左右位置', y: '上下位置', rotate: '回転', scale: '大きさ', advance: '文字幅'};
+const metricOutput = (key, value) => key === 'scale' ? value + '%' : key === 'rotate' ? value + '°' : String(value);
 for (const [key, [min, max, step]] of Object.entries(H.metricLimits)) {
  const label = document.createElement('label');
  label.className = 'slider';
@@ -237,7 +237,9 @@ $('remove-extra').onclick = () => {
 function showSettings() {
  $('name').value = project.name;
  for (const key of ['guides', 'pressure']) $(key).checked = project.settings[key];
- $('width').value = project.settings.width; $('width-value').value = project.settings.width;
+ for (const key of ['width','eraserWidth']) {
+  $(key).value = project.settings[key]; $(key+'-value').value = project.settings[key];
+ }
 }
 function updateName() {
  if (!ready) return;
@@ -246,12 +248,13 @@ function updateName() {
  if (name !== project.name) { project = {...project, name}; changed(); schedulePreview(); }
 }
 $('name').addEventListener('change', updateName);
-for (const key of ['guides','pressure','width']) {
- $(key).addEventListener(key === 'width' ? 'input' : 'change', () => {
+for (const key of ['guides','pressure','width','eraserWidth']) {
+ const numeric = key === 'width' || key === 'eraserWidth';
+ $(key).addEventListener(numeric ? 'input' : 'change', () => {
   if (!ready) return;
-  const value = key === 'width' ? Number($(key).value) : $(key).checked;
+  const value = numeric ? Number($(key).value) : $(key).checked;
   project = {...project, settings: {...project.settings, [key]: value}};
-  $('width-value').value = project.settings.width;
+  if (numeric) $(key+'-value').value = value;
   $('guide-layer').hidden = !project.settings.guides;
   changed();
  });
@@ -314,7 +317,7 @@ canvas.addEventListener('pointerdown', event => {
  }
  stroke = {
   id: event.pointerId, rect: canvas.getBoundingClientRect(), points: [],
-  tool, width: project.settings.width, pressure: project.settings.pressure,
+  tool, width: project.settings[tool === 'eraser' ? 'eraserWidth' : 'width'], pressure: project.settings.pressure,
   limit
  };
  canvas.setPointerCapture(event.pointerId); addPoint(event);
@@ -357,7 +360,7 @@ function fontBuild(snapshot, selected, cancelSignal) {
   });
  }
  return new Promise((resolve, reject) => {
-  const worker = new Worker('font-worker.js');
+  const worker = new Worker('font-worker.js?v=3');
   const stop = () => { worker.terminate(); cancelSignal?.removeEventListener('abort', abort); };
   const abort = () => { stop(); reject(new DOMException('Aborted', 'AbortError')); };
   if (cancelSignal?.aborted) { abort(); return; }
@@ -419,7 +422,17 @@ function schedulePreview() {
  }, 230);
 }
 $('sample').oninput = schedulePreview;
-$('font-open').onclick = () => $('font-file').click();
+function readFile(file, type) {
+ const method = type === 'text' ? 'text' : 'arrayBuffer';
+ if (typeof file[method] === 'function') return file[method]();
+ return new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result);
+  reader.onerror = reader.onabort = () => reject(new Error('ファイルを開けませんでした。端末に保存してから選び直してください。'));
+  if (type === 'text') reader.readAsText(file, 'UTF-8');
+  else reader.readAsArrayBuffer(file);
+ });
+}
 $('font-file').onchange = async () => {
  const file = $('font-file').files[0]; $('font-file').value = '';
  if (!file) return;
@@ -428,12 +441,16 @@ $('font-file').onchange = async () => {
  const version = ++previewVersion;
  try {
   previewStatus('TTFを読み込み中…');
-  if (await showFont(await file.arrayBuffer(), version)) {
+  const bytes = await readFile(file, 'bytes');
+  if (bytes.byteLength < 12 || new DataView(bytes).getUint32(0) !== 0x00010000) {
+   throw new Error('TTFファイルを選んでください。制作データのJSONは「JSON読み込み」で開けます。');
+  }
+  if (await showFont(bytes, version)) {
    external = true; placement.textContent = '—';
    $('use-project').hidden = false; previewStatus('読み込んだTTFを表示中');
   }
- } catch {
-  if (version === previewVersion) previewStatus('このTTFは読み込めませんでした。', true);
+ } catch (error) {
+  if (version === previewVersion) previewStatus(error.message || 'このTTFは読み込めませんでした。', true);
  }
 };
 $('use-project').onclick = () => {
@@ -471,13 +488,14 @@ function backup() {
  } catch (error) { status('JSONを作成できませんでした。' + error.message, true); }
 }
 $('backup').onclick = $('import-backup').onclick = backup;
-$('import').onclick = () => { if (ready) $('import-file').click(); };
+
 $('import-file').onchange = async () => {
  const file = $('import-file').files[0]; $('import-file').value = '';
  if (!file || importing) return;
  try {
   if (file.size > H.MAX_FILE) throw new Error('JSONは48 MB以下にしてください。');
-  const data = H.validate(JSON.parse(await file.text()));
+  const contents = await readFile(file, 'text');
+  const data = H.validate(JSON.parse(contents.replace(/^\uFEFF/, '')));
   const chars = Object.keys(data.glyphs);
   const overlaps = chars.filter(char => Object.hasOwn(project.glyphs, char)).length;
   incoming = data;
@@ -485,7 +503,7 @@ $('import-file').onchange = async () => {
    '字、追加文字 ' + data.extra.length + '字。同じ文字 ' + overlaps + '字。';
   $('import-dialog').showModal();
  } catch (error) {
-  status('読み込み失敗：' + (error instanceof SyntaxError ? 'JSONが壊れています。' : error.message), true);
+  status('読み込み失敗：' + (error instanceof SyntaxError ? '文字工房で保存したJSONを選んでください。ZIPは解凍してから開いてください。' : error.message), true);
  }
 };
 async function restore(replace) {
@@ -521,5 +539,6 @@ $('replace').onclick = () => restore(true);
   status('保存データを開けません。編集中の内容はJSONで退避できます。', true);
  }
  ready = true;
+ $('import-file').disabled = false;
  showSettings(); displayLibrary(); refreshEditor(); schedulePreview();
 })();
