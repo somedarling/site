@@ -129,10 +129,22 @@ const PaperEngine = (() => {
     out[0]=(rr-neutral)*boost;out[1]=(gg-neutral)*boost;out[2]=(bb-neutral)*boost;
     return (1-pigmented*(.17+.45*blue))*naturalLift[Math.round(light)]*amount;
   }
+  const looks={
+    natural:{}, morning:{white:5,mid:11,contrast:-.05,saturation:.07,warm:5,ink:-.40},
+    clear:{white:11,mid:0,contrast:.07,saturation:-.035,warm:-1.4,ink:.65},
+    line:{white:1,mid:-2,contrast:.16,saturation:-.10,ink:1},
+    copic:{white:2,mid:2,contrast:.035,saturation:.30,warm:.7,ink:.18},
+    soft:{white:2,mid:15,contrast:-.13,saturation:-.16,warm:1.5,ink:-.65},
+  };
   function tone(data,w,h,settings,profile=paper(data,w,h),grainScale=1) {
     const s=settings, amount=s.strength/100;
     if(!amount)return;
     const natural=settings.naturalProfile===true, color=[0,0,0];
+    const look=s.layered?(looks[s.preset]||looks.natural):looks.natural;
+    const lookMix=s.layered?clamp(s.lookStrength/100,0,1)*amount:0;
+    const whiteStyle=(look.white||0)*lookMix, midStyle=(look.mid||0)*lookMix;
+    const contrastStyle=(look.contrast||0)*lookMix, warmthStyle=(look.warm||0)*lookMix;
+    const colorStyle=(look.saturation||0)*lookMix;
     const grayPaper=profile?clamp((235-profile.white)/29,0,1):.5;
     for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i+=4){
       const r=data[i],g=data[i+1],b=data[i+2],light=luma(r,g,b),chroma=Math.max(r,g,b)-Math.min(r,g,b);
@@ -162,13 +174,21 @@ const PaperEngine = (() => {
       // Share Natural's highlight roll-off while leaving the other
       // presets' color corrections and contrast independent.
       if(s.paperLift)lift+=naturalLift[Math.round(light)]*s.paperLift*.01*amount*(.79+.21*neutral);
-      const adjustment=lift+exposure;
-      const target=light+(s.paperLift?Math.min(adjustment,headroom*.86,Math.max(0,headroom-.51)):adjustment);
+      // Style operates on the corrected luminance. Its shoulder leaves
+      // room for pigment and keeps bright highlights from flattening to white.
+      const base=light+lift+exposure;
+      const shoulder=clamp((253-base)/32,0,1);
+      const style=(whiteStyle*neutral*clamp((base-145)/74,0,1)
+        +midStyle*clamp((base-45)/80,0,1)*clamp((245-base)/75,0,1)
+        +contrastStyle*(base-174))*shoulder*clamp((base-22)/48,0,1);
+      const adjustment=lift+exposure+style;
+      const target=light+((s.paperLift||s.layered)?Math.min(adjustment,headroom*.86,Math.max(0,headroom-.51)):adjustment);
       const vibrance=(s.vibrance||0)*.021*clamp(chroma/13,0,1)*clamp(1-chroma/215,0,1);
-      const sat=1+(s.saturation*.009+vibrance)*amount;
+      const sat=1+(s.saturation*.009+vibrance)*amount+colorStyle*clamp(chroma/23,0,1);
       // Add a little warmth to light, low-chroma paper while preserving luminance.
-      const paperWarm=natural?1.75*amount*neutral*clamp((light-115)/72,0,1)
-        *clamp((252-target)/18,0,1):0;
+      const paperWarm=(natural?(s.layered?2:1.75)*amount*neutral*clamp((light-115)/72,0,1)
+        *clamp((252-target)/18,0,1):0)
+        +warmthStyle*clamp((base-40)/125,0,1)*clamp((253-target)/24,0,1);
       const dr=cr*sat+r*(profile?profile.gain[0]-1:0)*bal+warm+paperWarm;
       const dg=cg*sat+g*(profile?profile.gain[1]-1:0)*bal;
       const db=cb*sat+b*(profile?profile.gain[2]-1:0)*bal-warm-2.945*paperWarm;
@@ -177,7 +197,7 @@ const PaperEngine = (() => {
       const gamut=Math.min(1,hi>0?(255-center)/hi:1,lo<0?center/-lo:1);
       data[i]=center+dr*gamut;data[i+1]=center+dg*gamut;data[i+2]=center+db*gamut;
     }
-    texture(data,w,h,s,amount,grainScale);
+    texture(data,w,h,s,amount,grainScale,(look.ink||0)*lookMix);
   }
   // Two low-pass levels separate the finest grain and its slightly wider
   // shoulders from medium-scale washes and everything larger.
@@ -246,7 +266,7 @@ const PaperEngine = (() => {
     const continuity=Math.max(Math.abs(light[k-along]-center),Math.abs(light[k+along]-center));
     return clamp((depth-9)/20,0,1)*clamp(1-continuity/16,0,1);
   }
-  function texture(data,w,h,s,amount,grainScale=1){
+  function texture(data,w,h,s,amount,grainScale=1,inkStyle=0){
     const grain=(s.grain||0)/100, noise=(s.noise||0)/100, sharp=(s.sharp||0)/65;
     const natural=s.naturalProfile===true;
     if(!(grain||noise||sharp||natural)||w<3||h<3)return;
@@ -257,6 +277,7 @@ const PaperEngine = (() => {
     const grainMix=Math.pow(grain,1.45)*Math.pow(amount,.16);
     const neighbors=[-1,1,-w,w], across=[0,0,0,0];
     const lineRadius=clamp(Math.round(Math.max(w,h)*grainScale/1000),1,3);
+    const inkGain=(s.layered?5.8:5.2)*amount+4*inkStyle;
     const directions=[[lineRadius,w],[w*lineRadius,1],[(w+1)*lineRadius,w-1],[(w-1)*lineRadius,w+1]];
     for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
       const k=y*w+x,p=k*4,alpha=data[p+3];
@@ -283,7 +304,7 @@ const PaperEngine = (() => {
       if(natural&&x>=lineRadius&&y>=lineRadius&&x<w-lineRadius&&y<h-lineRadius&&center>28){
         for(const [cross,along] of directions)ink=Math.max(ink,lineStrength(light,data,k,alpha,cross,along));
       }
-      const shift=Math.round(clamp(paper+(soft+crisp-5.2*ink)*amount,-Math.min(r,g,b),255-Math.max(r,g,b)));
+      const shift=Math.round(clamp(paper+(soft+crisp)*amount-inkGain*ink,-Math.min(r,g,b),255-Math.max(r,g,b)));
       data[p]=r+shift;data[p+1]=g+shift;data[p+2]=b+shift;
     }
   }
