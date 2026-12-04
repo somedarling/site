@@ -132,6 +132,7 @@ const PaperEngine = (() => {
     const s=settings, amount=s.strength/100;
     if(!amount)return;
     const natural=settings.naturalProfile===true, color=[0,0,0];
+    const grayPaper=profile?clamp((235-profile.white)/29,0,1):.5;
     for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i+=4){
       const r=data[i],g=data[i+1],b=data[i+2],light=luma(r,g,b),chroma=Math.max(r,g,b)-Math.min(r,g,b);
       const neutral=clamp(1-chroma/65,0,1);
@@ -151,6 +152,11 @@ const PaperEngine = (() => {
           lift+=naturalColor(r,g,b,chroma,light,amount,color);
           [cr,cg,cb]=color;
         }else lift+=naturalLift[Math.round(light)]*amount;
+        // Lift gray paper and midtones without changing white balance or deep inks.
+        const mid=2.8*clamp((light-65)/70,0,1)*clamp((238-light)/36,0,1);
+        const paper=7.2*neutral*neutral*clamp((light-115)/70,0,1);
+        const shoulder=clamp((250-light-lift-exposure)/14,0,1);
+        lift+=(mid+paper)*grayPaper*shoulder*amount;
       }
       // Share Natural's highlight roll-off while leaving the other
       // presets' color corrections and contrast independent.
