@@ -158,6 +158,7 @@
     for(const name of ['ratio','size','format','quality','angle'])$(name).value=settings[name];
     for(const [id,button] of presetButtons)button.setAttribute('aria-pressed',String(id===settings.preset));
     $('look-wrap').hidden=!settings.layered;
+    $('natural-previous').hidden=!settings.layered||settings.preset!=='natural';
     $('preset-current').textContent='適用中：'+(presets[settings.preset]||(settings.preset==='custom'?'手動調整':'補正なし'));
     $('angle-value').value=settings.angle+'°';
     const showSignature=!!signature&&settings.signatureEnabled;
