@@ -111,9 +111,10 @@ const PaperEngine = (() => {
     const blue=hueBand(hue,217,40),teal=hueBand(hue,170,31),pink=hueBand(hue,344,31);
     const wash=hueBand(hue,30,29)*clamp((light-104)/65,0,1);
     const pigmented=clamp((chroma-12)/38,0,1);
-    const colorGain=.035+.15*teal+.36*blue+.15*pink+.10*wash;
+    const redInk=hueBand(hue,332,42)*clamp((175-light)/65,0,1);
+    const colorGain=.035+.15*teal+.36*blue+.15*pink+.10*wash+.12*redInk;
     const boost=1+pigmented*colorGain*clamp((255-chroma)/100,0,1)*amount;
-    const angle=(hue-pigmented*(7*blue+4*teal+3*pink+7*wash)*amount+360)%360;
+    const angle=(hue-pigmented*(7*blue+4*teal+3*pink+7*wash-4*redInk)*amount+360)%360;
     const part=angle/60,side=chroma*(1-Math.abs(part%2-1));
     let rr=0,gg=0,bb=0;
     switch(Math.floor(part)){
@@ -165,9 +166,12 @@ const PaperEngine = (() => {
       const target=light+(s.paperLift?Math.min(adjustment,headroom*.86,Math.max(0,headroom-.51)):adjustment);
       const vibrance=(s.vibrance||0)*.021*clamp(chroma/13,0,1)*clamp(1-chroma/215,0,1);
       const sat=1+(s.saturation*.009+vibrance)*amount;
-      const dr=cr*sat+r*(profile?profile.gain[0]-1:0)*bal+warm;
+      // Add a little warmth to light, low-chroma paper while preserving luminance.
+      const paperWarm=natural?1.75*amount*neutral*clamp((light-115)/72,0,1)
+        *clamp((252-target)/18,0,1):0;
+      const dr=cr*sat+r*(profile?profile.gain[0]-1:0)*bal+warm+paperWarm;
       const dg=cg*sat+g*(profile?profile.gain[1]-1:0)*bal;
-      const db=cb*sat+b*(profile?profile.gain[2]-1:0)*bal-warm;
+      const db=cb*sat+b*(profile?profile.gain[2]-1:0)*bal-warm-2.945*paperWarm;
       const hi=Math.max(dr,dg,db),lo=Math.min(dr,dg,db);
       const center=clamp(target,0,255);
       const gamut=Math.min(1,hi>0?(255-center)/hi:1,lo<0?center/-lo:1);
@@ -231,15 +235,29 @@ const PaperEngine = (() => {
     // fine colored strokes and large luminance transitions.
     return -(grain+shoulder*.86)*(1-structure*.96);
   }
+  // Darken the center of a narrow line only when it continues in one
+  // direction and both sides are lighter. Bright edges get no overshoot.
+  function lineStrength(light,data,k,alpha,across,along){
+    const center=light[k];
+    if(data[(k-across)*4+3]!==alpha||data[(k+across)*4+3]!==alpha||
+       data[(k-along)*4+3]!==alpha||data[(k+along)*4+3]!==alpha)return 0;
+    const depth=Math.min(light[k-across],light[k+across])-center;
+    if(depth<=9)return 0;
+    const continuity=Math.max(Math.abs(light[k-along]-center),Math.abs(light[k+along]-center));
+    return clamp((depth-9)/20,0,1)*clamp(1-continuity/16,0,1);
+  }
   function texture(data,w,h,s,amount,grainScale=1){
     const grain=(s.grain||0)/100, noise=(s.noise||0)/100, sharp=(s.sharp||0)/65;
-    if(!(grain||noise||sharp)||w<3||h<3)return;
+    const natural=s.naturalProfile===true;
+    if(!(grain||noise||sharp||natural)||w<3||h<3)return;
     const light=new Uint8Array(w*h);
     for(let k=0,p=0;k<light.length;k++,p+=4)light[k]=Math.round(luma(data[p],data[p+1],data[p+2]));
     const radius=Math.max(1,Math.round(Math.max(w,h)*grainScale/740));
     const bands=grain?grainBands(light,w,h,radius):null;
     const grainMix=Math.pow(grain,1.45)*Math.pow(amount,.16);
     const neighbors=[-1,1,-w,w], across=[0,0,0,0];
+    const lineRadius=clamp(Math.round(Math.max(w,h)*grainScale/1000),1,3);
+    const directions=[[lineRadius,w],[w*lineRadius,1],[(w+1)*lineRadius,w-1],[(w-1)*lineRadius,w+1]];
     for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
       const k=y*w+x,p=k*4,alpha=data[p+3];
       if(!alpha)continue;
@@ -261,7 +279,11 @@ const PaperEngine = (() => {
       const edge=Math.max(Math.abs(light[k-1]-light[k+1]),Math.abs(light[k-w]-light[k+w]));
       const detail=center-(light[k-1]+light[k+1]+light[k-w]+light[k+w])/4;
       const crisp=clamp((edge-25)/39,0,1)*clamp(detail,-20,20)*sharp*.27*(1-grain*.65);
-      const shift=Math.round(clamp(paper+(soft+crisp)*amount,-Math.min(r,g,b),255-Math.max(r,g,b)));
+      let ink=0;
+      if(natural&&x>=lineRadius&&y>=lineRadius&&x<w-lineRadius&&y<h-lineRadius&&center>28){
+        for(const [cross,along] of directions)ink=Math.max(ink,lineStrength(light,data,k,alpha,cross,along));
+      }
+      const shift=Math.round(clamp(paper+(soft+crisp-5.2*ink)*amount,-Math.min(r,g,b),255-Math.max(r,g,b)));
       data[p]=r+shift;data[p+1]=g+shift;data[p+2]=b+shift;
     }
   }
