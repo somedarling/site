@@ -130,7 +130,7 @@ const PaperEngine = (() => {
     return (1-pigmented*(.17+.45*blue))*naturalLift[Math.round(light)]*amount;
   }
   const looks={
-    natural:{}, morning:{white:5,mid:11,contrast:-.05,saturation:.07,warm:5,ink:-.40},
+    natural:{white:2.8,mid:3.2,ink:.30,rose:.075}, morning:{white:5,mid:11,contrast:-.05,saturation:.07,warm:5,ink:-.40},
     clear:{white:11,mid:0,contrast:.07,saturation:-.035,warm:-1.4,ink:.65},
     line:{white:1,mid:-2,contrast:.16,saturation:-.10,ink:1},
     copic:{white:2,mid:2,contrast:.035,saturation:.30,warm:.7,ink:.18},
@@ -144,7 +144,7 @@ const PaperEngine = (() => {
     const lookMix=s.layered?clamp(s.lookStrength/100,0,1)*amount:0;
     const whiteStyle=(look.white||0)*lookMix, midStyle=(look.mid||0)*lookMix;
     const contrastStyle=(look.contrast||0)*lookMix, warmthStyle=(look.warm||0)*lookMix;
-    const colorStyle=(look.saturation||0)*lookMix;
+    const colorStyle=(look.saturation||0)*lookMix, roseStyle=(look.rose||0)*lookMix;
     const grayPaper=profile?clamp((235-profile.white)/29,0,1):.5;
     for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i+=4){
       const r=data[i],g=data[i+1],b=data[i+2],light=luma(r,g,b),chroma=Math.max(r,g,b)-Math.min(r,g,b);
@@ -184,7 +184,9 @@ const PaperEngine = (() => {
       const adjustment=lift+exposure+style;
       const target=light+((s.paperLift||s.layered)?Math.min(adjustment,headroom*.86,Math.max(0,headroom-.51)):adjustment);
       const vibrance=(s.vibrance||0)*.021*clamp(chroma/13,0,1)*clamp(1-chroma/215,0,1);
-      const sat=1+(s.saturation*.009+vibrance)*amount+colorStyle*clamp(chroma/23,0,1);
+      // Red-purple and pink both have red and blue above green.
+      const rose=roseStyle?clamp((r-g-12)/32,0,1)*clamp((b-g-3)/15,0,1):0;
+      const sat=1+(s.saturation*.009+vibrance)*amount+colorStyle*clamp(chroma/23,0,1)+roseStyle*rose;
       // Add a little warmth to light, low-chroma paper while preserving luminance.
       const paperWarm=(natural?(s.layered?2:1.75)*amount*neutral*clamp((light-115)/72,0,1)
         *clamp((252-target)/18,0,1):0)
