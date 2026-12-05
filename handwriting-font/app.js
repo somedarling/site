@@ -3,6 +3,10 @@ const $ = id => document.getElementById(id);
 const H = Handwriting;
 const canvas = $('ink');
 const ctx = canvas.getContext('2d', {willReadFrequently: true});
+const drawingStart = H.DRAWING_INSET, drawingEnd = H.SIZE - drawingStart;
+const paper = canvas.parentElement, drawingSize = drawingEnd - drawingStart;
+paper.style.setProperty('--paper-canvas-size', H.SIZE / drawingSize * 100 + '%');
+paper.style.setProperty('--paper-canvas-offset', -drawingStart / drawingSize * 100 + '%');
 const range = (a, b) => Array.from({length: b - a + 1}, (_, i) => String.fromCodePoint(a + i));
 const commonKanji = [...'一二三四五六七八九十百千万人年月日時分上下左右山川田森木林花草空海水火風雨雪星月光春夏秋冬朝昼夜大小多少学校先生友名前読書文字手心色絵紙音夢猫犬鳥魚道駅家町国日本言語今日明昨日何新古白黒赤青緑金銀'];
 const jis = [...CharacterSets.jis1, ...CharacterSets.jis2];
@@ -33,7 +37,7 @@ let ready = false, reading = false, db, storedRevision = 0, dirty = false, savin
 let currentFont = null, external = false, previewTimer, previewVersion = 0;
 const undo = new Map(), redo = new Map();
 const glyph = () => project.glyphs[character] || H.blank();
-const hasInk = char => Boolean(project.glyphs[char]?.image || project.glyphs[char]?.strokes.some(stroke => stroke.tool !== 'eraser'));
+const hasInk = char => Boolean(project.glyphs[char]?.imageKey || project.glyphs[char]?.image || project.glyphs[char]?.strokes.some(stroke => stroke.tool !== 'eraser'));
 const metricLabels = {x: '左右位置', y: '上下位置', rotate: '回転', scale: '大きさ', advance: '文字幅'};
 const metricOutput = (key, value) => key === 'scale' ? value + '%' : key === 'rotate' ? value + '°' : String(value);
 for (const [key, [min, max, step]] of Object.entries(H.metricLimits)) {
@@ -62,14 +66,7 @@ function previewStatus(message, problem = false) {
  $('preview-status').textContent = message;
  $('preview-status').classList.toggle('error', problem);
 }
-function openStorage() {
- return new Promise((resolve, reject) => {
-  const request = indexedDB.open('handwriting-font-studio', 1);
-  request.onupgradeneeded = () => request.result.createObjectStore('projects');
-  request.onsuccess = () => resolve(request.result);
-  request.onerror = request.onblocked = () => reject(new Error('保存領域を開けません。'));
- });
-}
+const imageFromStorage = key => H.readStoredImage(db,key);
 let savedGlyphs = {};
 const glyphKey = char => 'glyph:' + char;
 function readStorage() {
@@ -83,7 +80,7 @@ function readStorage() {
    const glyphs = {};
    record.project.glyphs = glyphs;
    savedGlyphs = glyphs;
-   const cursor = store.openCursor();
+   const cursor = store.openCursor(H.glyphRange());
    cursor.onsuccess = () => {
     const row = cursor.result;
     if (!row) return;
@@ -226,7 +223,7 @@ function refreshEditor() {
 }
 function replaceGlyph(value) {
  const glyphs = {...project.glyphs};
- if (!value.image && !value.strokes.length && Object.entries(H.standardMetrics()).every(([key, baseline]) => value.metrics[key] === baseline)) {
+ if (!value.image && !value.imageKey && !value.strokes.length && Object.entries(H.standardMetrics()).every(([key, baseline]) => value.metrics[key] === baseline)) {
   delete glyphs[character];
  } else glyphs[character] = value;
  project = {...project, glyphs};
@@ -347,25 +344,44 @@ function drawPart(stroke, point, previous) {
 }
 ctx.setTransform(canvas.width / H.SIZE, 0, 0, canvas.height / H.SIZE, 0, 0);
 let canvasImage, imageSource, imageThickness, imageLoading = false, imageError = false, imageTicket = 0;
+function showFullGlyph(current) {
+ let overflows = false;
+ // The area used by new strokes is fixed. Inspect only the outer strips for
+ // older ink, and keep the full original canvas visible when any is occupied.
+ if (canvasImage || current.strokes.some(line => !line.bounded && line.tool !== 'eraser')) {
+  const w = canvas.width, h = canvas.height;
+  const x = Math.floor(w * drawingStart / H.SIZE), y = Math.floor(h * drawingStart / H.SIZE);
+  const strips = [[0,0,w,y],[0,h-y,w,y],[0,y,x,h-2*y],[w-x,y,x,h-2*y]];
+  overflows = strips.some(rect => {
+   const data = ctx.getImageData(...rect).data;
+   for (let i = 3; i < data.length; i += 4) if (data[i]) return true;
+   return false;
+  });
+ }
+ paper.classList.toggle('full-glyph', overflows);
+ $('legacy-view').hidden = !overflows;
+}
 function paintGlyph(current) {
  ctx.clearRect(0, 0, H.SIZE, H.SIZE);
  if (canvasImage) ctx.drawImage(canvasImage, 0, 0, H.SIZE, H.SIZE);
- for (const line of current.strokes) {
+ for (const line of current.strokes) H.withDrawingClip(ctx, line.bounded, () => {
   let previous;
   for (let i = 0; i < H.pointCount(line.points); i++) {
    const point = H.pointAt(line.points, i);
    drawPart(line, point, previous);
    previous = point;
   }
- }
+ });
+ showFullGlyph(current);
 }
 function repaint() {
  const current = glyph();
- if (current.image === imageSource && current.imageStroke === imageThickness) {
+ const imageFile = current.image ?? current.imageKey;
+ if (imageFile === imageSource && current.imageStroke === imageThickness) {
   if (!imageLoading) paintGlyph(current);
   return;
  }
- imageSource = current.image;
+ imageSource = imageFile;
  imageThickness = current.imageStroke;
  const ticket = ++imageTicket;
  canvasImage?.close?.();
@@ -374,7 +390,8 @@ function repaint() {
  imageLoading = !!imageSource;
  paintGlyph(current);
  if (!imageSource) return;
- H.glyphImage(imageSource).then(image => {
+ const loading = typeof imageSource === 'string' ? imageFromStorage(imageSource) : Promise.resolve(imageSource);
+ loading.then(H.glyphImage).then(image => {
   if (ticket !== imageTicket) { image.close?.(); return; }
   canvasImage = H.adjustedImage(image,imageThickness || 0,canvas.width);
   if (canvasImage !== image) image.close?.();
@@ -392,34 +409,64 @@ function glyphPointCount(glyph) {
  return pointCounts.get(glyph);
 }
 const clamp = (x, lo = 0, hi = H.SIZE) => Math.max(lo, Math.min(x, hi));
+function drawingPoint(event, rect) {
+ return [(event.clientX - rect.left) * H.SIZE / rect.width, (event.clientY - rect.top) * H.SIZE / rect.height];
+}
+function inDrawingFrame([x, y]) {
+ return x >= drawingStart && x <= drawingEnd && y >= drawingStart && y <= drawingEnd;
+}
+function appendPoint(point) {
+ if (!stroke.remaining) return;
+ const previous = stroke.points?.at(-1);
+ if (previous && Math.hypot(previous[0] - point[0], previous[1] - point[1]) < 2 &&
+     Math.abs(previous[2] - point[2]) < 5) return;
+ if (!stroke.points) {
+  if (stroke.segments.length >= stroke.segmentLimit) return;
+  stroke.points = [];
+  stroke.segments.push(stroke.points);
+ }
+ stroke.points.push(point);
+ stroke.remaining--;
+ H.withDrawingClip(ctx, true, () => drawPart(stroke, point, previous));
+}
 function addPoint(event) {
- const {left, top, width, height} = stroke.rect;
+ const position = drawingPoint(event, stroke.rect);
  const pressure = stroke.pressure && event.pointerType === 'pen' && event.pressure > 0
-  ? clamp(Math.round(event.pressure * 100), 2, 100) : stroke.points.at(-1)?.[2] ?? 100;
- const point = [
-  clamp(Math.round((event.clientX - left) * H.SIZE / width)),
-  clamp(Math.round((event.clientY - top) * H.SIZE / height)),
-  pressure
- ];
- const last = stroke.points.at(-1);
- if (last && Math.hypot(last[0] - point[0], last[1] - point[1]) < 2 && Math.abs(last[2] - point[2]) < 5) return;
- if (stroke.points.length >= stroke.limit) return;
- stroke.points.push(point); drawPart(stroke, point, last);
+  ? clamp(Math.round(event.pressure * 100), 2, 100) : stroke.lastPressure;
+ stroke.lastPressure = pressure;
+ const [x, y] = position;
+ if (inDrawingFrame(position)) {
+  appendPoint([Math.round(x), Math.round(y), pressure]);
+  return;
+ }
+ const last = stroke.points?.at(-1);
+ if (last) {
+  // End at the first edge crossed. Re-entry always starts a new segment.
+  const [lx, ly, lp] = last;
+  const edge = Math.max(0, Math.min(1,
+   x < drawingStart ? (drawingStart - lx) / (x - lx) : x > drawingEnd ? (drawingEnd - lx) / (x - lx) : 1,
+   y < drawingStart ? (drawingStart - ly) / (y - ly) : y > drawingEnd ? (drawingEnd - ly) / (y - ly) : 1));
+  appendPoint([Math.round(lx + (x - lx) * edge), Math.round(ly + (y - ly) * edge), Math.round(lp + (pressure - lp) * edge)]);
+ }
+ stroke.points = null;
 }
 canvas.addEventListener('pointerdown', event => {
  if (!ready || importing || reading || imageLoading || imageError || stroke || event.button !== 0) return;
+ const rect = canvas.getBoundingClientRect();
+ if (!inDrawingFrame(drawingPoint(event, rect))) return;
  event.preventDefault();
  finishMetrics();
  const current = glyph(), used = glyphPointCount(current);
  const total = Object.values(project.glyphs).reduce((count, glyph) => count + glyphPointCount(glyph), 0);
- const limit = Math.min(H.MAX_STROKE_POINTS, H.MAX_GLYPH_POINTS - used, H.MAX_POINTS - total);
- if (limit <= 0 || current.strokes.length >= 2000) {
+ const remaining = Math.min(H.MAX_STROKE_POINTS, H.MAX_GLYPH_POINTS - used, H.MAX_POINTS - total);
+ const segmentLimit = 2000 - current.strokes.length;
+ if (remaining <= 0 || segmentLimit <= 0) {
   status('制作データの線の上限に達しました。JSONで控えを保存し、一部の字形を整理してください。', true); return;
  }
  stroke = {
-  id: event.pointerId, rect: canvas.getBoundingClientRect(), points: [],
+  id: event.pointerId, rect, points:null, segments:[], lastPressure:100,
   tool, width: project.settings[tool === 'eraser' ? 'eraserWidth' : 'width'], pressure: project.settings.pressure,
-  limit
+  remaining, segmentLimit
  };
  canvas.setPointerCapture(event.pointerId); addPoint(event);
 });
@@ -430,18 +477,19 @@ canvas.addEventListener('pointermove', event => {
 });
 function finishStroke() {
  if (!stroke) return;
- const {id, tool, width, points} = stroke;
+ const {id, tool, width, segments} = stroke;
  stroke = null;
  if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
- if (!points.length) return;
+ if (!segments.length) return;
  const current = glyph();
- const next = {...current, strokes:[...current.strokes, {tool, width, points:H.packPoints(points)}]};
+ const added = segments.map(points => ({tool, width, points:H.packPoints(points), bounded:true}));
+ const next = {...current, strokes:[...current.strokes, ...added]};
  if (tool === 'eraser') {
   // A fully erased glyph is unregistered. Undo still holds its former strokes.
   const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
   let ink = false;
   for (let i = 3; i < pixels.length; i += 4) if (pixels[i]) { ink = true; break; }
-  if (!ink) { next.strokes = []; delete next.image; delete next.imageStroke; delete next.imageBaseWidth; }
+  if (!ink) { next.strokes = []; delete next.image; delete next.imageKey; delete next.imageBytes; delete next.imageStroke; delete next.imageBaseWidth; }
  }
  commitGlyph(next); flush();
 }
@@ -454,7 +502,7 @@ for (const type of ['pointercancel', 'lostpointercapture']) canvas.addEventListe
 });
 
 function fontBuild(snapshot, selected, cancelSignal, onProgress) {
- const needsImage = selected.some(char => snapshot.glyphs[char]?.image);
+ const needsImage = selected.some(char => snapshot.glyphs[char]?.image || snapshot.glyphs[char]?.imageKey);
  if (location.protocol === 'file:' || !('Worker' in window) ||
      (needsImage && (!('OffscreenCanvas' in window) || !('createImageBitmap' in window)))) {
   return H.buildFont(snapshot, selected, async index => {
@@ -463,10 +511,10 @@ function fontBuild(snapshot, selected, cancelSignal, onProgress) {
     onProgress?.(index);
     await new Promise(resolve => setTimeout(resolve, 0));
    }
-  });
+  },imageFromStorage);
  }
  return new Promise((resolve, reject) => {
-  const worker = new Worker('font-worker.js?v=6');
+  const worker = new Worker('font-worker.js?v=8');
   const stop = () => { worker.terminate(); cancelSignal?.removeEventListener('abort', abort); };
   const abort = () => { stop(); reject(new DOMException('Aborted', 'AbortError')); };
   if (cancelSignal?.aborted) { abort(); return; }
@@ -563,11 +611,13 @@ $('font-file').onchange = async () => {
 $('use-project').onclick = () => {
  external = false; $('use-project').hidden = true; clearFont(); schedulePreview();
 };
-function download(bytes, type, filename) {
+function download(bytes, type, filename, release) {
  const url = URL.createObjectURL(bytes instanceof Blob ? bytes : new Blob([bytes], {type}));
  const link = document.createElement('a');
  link.href = url; link.download = filename; document.body.append(link); link.click(); link.remove();
- setTimeout(() => URL.revokeObjectURL(url), 60000);
+ const dispose = () => { URL.revokeObjectURL(url); release?.(); };
+ setTimeout(dispose, release ? 10 * 60 * 1000 : 60000);
+ return dispose;
 }
 const filename = extension => project.name.replace(/[\\/:*?"<>|]/g, '_') + extension;
 $('export').onclick = async () => {
@@ -587,60 +637,172 @@ $('export').onclick = async () => {
   previewStatus(error.message || 'TTFを作成できませんでした。', true);
  } finally { $('export').disabled = false; }
 };
-let backingUp = false;
+let backingUp = false, splitBackup;
 const backupStatus = message => { $('backup-status').textContent = message; };
 const readBytes = file => readFile(file, 'bytes');
-async function backup(compress = false) {
- if (!ready || backingUp) return;
- finishStroke(); finishMetrics(); updateName();
- const snapshot = project, name = filename(compress ? '.json.gz' : '.json');
- backingUp = true;
- try {
-  backupStatus('制作データを保存中…');
-  const parts = H.projectParts(snapshot, readBytes);
-  let bytes = 0, count = 0;
-  const size = Object.keys(snapshot.glyphs).length;
-  const encoder = new TextEncoder();
-  async function piece() {
-   const {value,done} = await parts.next();
-   if (done) return null;
-   const data = encoder.encode(value);
-   bytes += data.byteLength;
-   if (bytes > H.MAX_JSON) throw Error('JSONの上限を超えています。');
-   if (++count % 20 === 0) {
-    backupStatus('制作データを保存中… ' + Math.min(count - 1,size) + ' / ' + size + ' 字');
-    await new Promise(resolve => setTimeout(resolve,0));
-   }
-   return data;
+const memoryBackupLimit = 80 * 1024 * 1024;
+function glyphBackupSize(glyph) {
+ let bytes = 256 + Math.ceil((glyph.image?.size ?? glyph.imageBytes ?? 0) / 3) * 4;
+ for (const stroke of glyph.strokes) bytes += 100 + H.pointCount(stroke.points) * 8;
+ return bytes;
+}
+function splitGlyphs(glyphs) {
+ const sections = [];
+ let section = {}, total = 0;
+ for (const [char,glyph] of Object.entries(glyphs)) {
+  const size = glyphBackupSize(glyph);
+  if (total > 0 && total + size > memoryBackupLimit) {
+   sections.push(section); section = {}; total = 0;
   }
+  section[char] = glyph; total += size;
+ }
+ sections.push(section);
+ return sections;
+}
+async function backupTarget() {
+ try {
+  if (!navigator.storage?.getDirectory) return null;
+  const root = await navigator.storage.getDirectory();
+  const directory = await root.getDirectoryHandle('handwriting-backups',{create:true});
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  for await (const key of directory.keys()) {
+   if (/^backup-\d+-/.test(key) && Number(key.split('-')[1]) < cutoff) await directory.removeEntry(key);
+  }
+  const id = 'backup-' + Date.now() + '-' + (crypto.randomUUID?.() ?? Math.random().toString(36).slice(2));
+  const handle = await directory.getFileHandle(id,{create:true});
+  const release = () => directory.removeEntry(id).catch(() => {});
+  try {
+   if (handle.createWritable) return {handle, writer:await handle.createWritable(), release};
+  } catch { /* Some iOS versions provide OPFS without a writable file stream. */ }
+  await release();
+ } catch { /* Continue with a bounded in-memory backup when a disk file cannot be opened. */ }
+ return null;
+}
+async function writeBackup(snapshot, compress, name, target = null) {
+ const parts = H.projectParts(snapshot, readBytes, imageFromStorage);
+ let bytes = 0, count = 0;
+ const size = Object.keys(snapshot.glyphs).length, encoder = new TextEncoder();
+ const initial = '制作データを保存中… ';
+ backupStatus(initial + '0 / ' + size + ' 字');
+ async function piece() {
+  const {value,done} = await parts.next();
+  if (done) return null;
+  const data = encoder.encode(value);
+  bytes += data.byteLength;
+  if (bytes > H.MAX_JSON) throw Error('JSONの上限を超えています。');
+  if (++count % 20 === 0) {
+   backupStatus(initial + Math.min(count - 1,size) + ' / ' + size + ' 字');
+   await new Promise(resolve => setTimeout(resolve,0));
+  }
+  return data;
+ }
+ try {
   let blob;
-  if (compress) {
-   const stream = new ReadableStream({async pull(controller) {
-    const data = await piece();
-    if (data) controller.enqueue(data);
-    else controller.close();
-   }});
-   blob = await new Response(stream.pipeThrough(new CompressionStream('gzip'))).blob();
-   blob = blob.slice(0,blob.size,'application/gzip');
+  const mime = compress ? 'application/gzip' : 'application/json';
+  if (target || compress) {
+   let stream = new ReadableStream({
+    async pull(controller) {
+     const data = await piece();
+     if (data) controller.enqueue(data);
+     else controller.close();
+    },
+    cancel() { return parts.return(); }
+   });
+   if (compress) stream = stream.pipeThrough(new CompressionStream('gzip'));
+   if (target) {
+    await stream.pipeTo(target.writer);
+    const file = await target.handle.getFile();
+    blob = file.slice(0,file.size,mime);
+   } else {
+    const file = await new Response(stream).blob();
+    blob = file.slice(0,file.size,mime);
+   }
   } else {
    const chunks = [];
    for (let data; (data = await piece());) chunks.push(data);
-   blob = new Blob(chunks, {type:'application/json'});
+   blob = new Blob(chunks, {type:mime});
   }
-  download(blob, blob.type, name);
-  backupStatus('制作データを保存しました。');
- } catch (error) { status('JSONを作成できませんでした。' + error.message, true); }
+  return download(blob,mime,name,target?.release);
+ } catch (error) {
+  await target?.release();
+  throw error;
+ }
+}
+function showSplitBackup(snapshot, sections, name, compress) {
+ splitBackup = {snapshot,sections,name,compress,index:0};
+ updateSplitBackup();
+}
+function updateSplitBackup() {
+ for (const button of [$('backup-next-part'),$('import-backup-next-part')]) {
+  button.hidden = !splitBackup;
+  if (splitBackup) {
+   const {index,sections} = splitBackup;
+   button.textContent = '分割ファイルを保存 ' + (index+1) + ' / ' + sections.length;
+  }
+ }
+ if (splitBackup) backupStatus('容量を抑えて保存します。各ファイルを保存してください。');
+}
+$('backup-next-part').onclick = $('import-backup-next-part').onclick = async () => {
+ if (!splitBackup || backingUp) return;
+ backingUp = true;
+ try {
+  const {snapshot,sections,index,compress,name} = splitBackup;
+  splitBackup.release?.();
+  splitBackup.release = await writeBackup({...snapshot,glyphs:sections[index]},compress,name + '-' + (index+1) + 'of' + sections.length + (compress ? '.json.gz' : '.json'));
+  splitBackup.index++;
+  if (splitBackup.index >= sections.length) {
+   splitBackup = null;
+   backupStatus('すべての分割ファイルを保存しました。');
+  }
+  updateSplitBackup();
+ } catch (error) { backupStatus('JSONを保存できませんでした。' + error.message); }
+ finally { backingUp = false; }
+};
+async function backup(compress = false) {
+ if (!ready || backingUp) return;
+ finishStroke(); finishMetrics(); updateName();
+ const snapshot = project, name = filename('');
+ backingUp = true;
+ splitBackup = null; updateSplitBackup();
+ try {
+  const estimate = Object.values(snapshot.glyphs).reduce((sum,glyph) => sum + glyphBackupSize(glyph),0);
+  const target = estimate > memoryBackupLimit ? await backupTarget() : null;
+  if (estimate > memoryBackupLimit && !target) {
+   showSplitBackup(snapshot,splitGlyphs(snapshot.glyphs),name,compress);
+   return;
+  }
+  try {
+   await writeBackup(snapshot,compress,name + (compress ? '.json.gz' : '.json'),target);
+   backupStatus('制作データを保存しました。');
+  } catch (error) {
+   if (!target) throw error;
+   showSplitBackup(snapshot,splitGlyphs(snapshot.glyphs),name,compress);
+  }
+ } catch (error) { backupStatus('JSONを作成できませんでした。' + error.message); }
  finally { backingUp = false; }
 }
 $('backup').onclick = $('import-backup').onclick = () => backup();
 $('backup-compressed').hidden = typeof CompressionStream === 'undefined';
 $('backup-compressed').onclick = () => backup(true);
 
+let importController, pendingImages;
+async function discardIncoming() {
+ const discard = pendingImages;
+ pendingImages = null; incoming = null;
+ await discard?.discard().catch(() => {});
+}
+$('cancel-reading').onclick = () => importController?.abort();
+
 $('import-file').onchange = async () => {
  const file = $('import-file').files[0]; $('import-file').value = '';
  if (!file || importing || reading || backingUp) return;
+ if (!db) { status('端末内の保存領域を開けません。読み込みを開始できませんでした。',true); return; }
  finishStroke(); finishMetrics();
- reading = true; incoming = null; $('import-file').disabled = true;
+ reading = true; $('import-file').disabled = true;
+ await discardIncoming();
+ const controller = importController = new AbortController();
+ $('cancel-reading').hidden = false;
+ const stage = pendingImages = db ? H.stageProjectImages(db) : null;
  status('制作データを読み込み中…');
  try {
   let lastProgress = -1;
@@ -650,7 +812,9 @@ $('import-file').onchange = async () => {
    lastProgress = milestone;
    status(total ? '制作データを読み込み中… ' + Math.min(99,Math.floor(bytes / total * 100)) + '%・' + count + '字'
     : '圧縮JSONを展開中… ' + count + '字');
-  }, readBytes);
+  }, readBytes, {stageImage:stage?.add,signal:controller.signal});
+  await stage?.flush();
+  controller.signal.throwIfAborted();
   const chars = Object.keys(data.glyphs);
   const overlaps = chars.filter(char => Object.hasOwn(project.glyphs, char)).length;
   incoming = data;
@@ -659,10 +823,12 @@ $('import-file').onchange = async () => {
   status('読み込み内容を確認してください。');
   $('import-dialog').showModal();
  } catch (error) {
-  status('読み込み失敗：' + (error instanceof SyntaxError ? '文字工房またはもじっくふぉんとの制作データJSONを選んでください。' : error.message), true);
- } finally { reading = false; $('import-file').disabled = false; }
+  await discardIncoming();
+  if (controller.signal.aborted) status('読み込みを中止しました。');
+  else status('読み込み失敗：' + (error instanceof SyntaxError ? '文字工房またはもじっくふぉんとの制作データJSONを選んでください。' : error.message), true);
+ } finally { reading = false; importController = null; $('cancel-reading').hidden = true; $('import-file').disabled = false; }
 };
-$('import-dialog').addEventListener('close', () => { incoming = null; });
+$('import-dialog').addEventListener('close', discardIncoming);
 async function restore(replace) {
  if (!incoming || importing) return;
  if (replace && !confirm('現在の字形と設定を読み込んだデータに置き換えますか？')) return;
@@ -672,11 +838,16 @@ async function restore(replace) {
   const next = replace ? incoming : H.merge(project, incoming, true);
   await saving;
   await writeStorage(next);
+  if (!replace) {
+   const retained = new Set(Object.values(next.glyphs).map(glyph => glyph.imageKey));
+   await pendingImages?.discardUnused(retained).catch(() => {});
+  }
   project = next; dirty = false;
   undo.clear(); redo.clear(); metricStart = null;
-  $('import-dialog').close(); incoming = null;
+  pendingImages = null; incoming = null; $('import-dialog').close();
   showSettings(); displayLibrary(); refreshEditor(); schedulePreview(); status('端末に保存済み');
  } catch (error) {
+  await discardIncoming();
   $('import-dialog').close();
   status('読み込み失敗：' + error.message + ' 現在の制作データを保持しました。', true);
  } finally { importing = false; $('merge').disabled = $('replace').disabled = false; }
@@ -685,7 +856,8 @@ $('merge').onclick = () => restore(false);
 $('replace').onclick = () => restore(true);
 (async () => {
  try {
-  db = await openStorage();
+  db = await H.openProjectStorage();
+  await H.keepProjectImages(db);
   const record = await readStorage();
   if (record) {
    project = H.validate(record.project, true);
