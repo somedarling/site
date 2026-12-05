@@ -1,8 +1,8 @@
 'use strict';
 const root=new URL('./',self.registration.scope);
-const prefix='kamiiro:'+root.pathname+':',key=prefix+'26';
+const prefix='kamiiro:'+root.pathname+':',key=prefix+'27';
 const documents=['./','./index.html'].map(path=>new URL(path,root).href);
-const files=['./style.css?v=26','./engine.js?v=26','./stamp.js?v=26','./app.js?v=26','./sample.jpg'].map(path=>new URL(path,root).href);
+const files=['./style.css?v=27','./engine.js?v=27','./stamp.js?v=27','./muse-natural.js?v=27','./app.js?v=27','./sample.jpg'].map(path=>new URL(path,root).href);
 self.addEventListener('install',event=>event.waitUntil(
   caches.open(key).then(cache=>cache.addAll([...documents,...files].map(url=>new Request(url,{cache:'reload'})))).then(()=>self.skipWaiting())
 ));

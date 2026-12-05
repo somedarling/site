@@ -20,7 +20,15 @@
   const baseTone={balance:31,shadow:12,vibrance:3,grain:44};
   const presets={
     natural:'ナチュラル補正', morning:'モーニング', clear:'クリア',
-    line:'線画・投稿くっきり', copic:'コピック向け', soft:'ふんわり明るめ',
+    line:'線画・投稿くっきり', copic:'コピック向け', soft:'ふんわり明るめ', naturalLegacy:'ナチュラル補正（従来版）',
+  };
+  const naturalControls={
+    brightness:'bright',contrast:'contrast',saturation:'sat',temperature:'temp',whiten:'paper',
+    shadow:'shadow',lift:'lift',line:'line',sharp:'sharp',noise:'denoise',grain:'paperTex'
+  };
+  const naturalRanges={
+    brightness:[-100,100],contrast:[-100,100],saturation:[-100,100],temperature:[-100,100],
+    sharp:[0,100],noise:[0,100]
   };
   const controls=[
     ['strength','補正の強さ',0,100,'strength-wrap'],
@@ -31,6 +39,7 @@
     ['vibrance','自然な彩度',-45,45,'color'],
     ['saturation','彩度',-45,45,'color'],
     ['grain','紙目抑制',0,100,'grain-wrap'],
+    ['lift','暗部持ち上げ',0,100,'color'],['line','線の濃さ',0,100,'texture'],
     ['shadow','影を軽減',0,100,'texture'],['whiten','紙を明るく',0,100,'texture'],
     ['sharp','シャープネス',0,65,'texture'],['noise','ノイズ軽減',0,70,'texture'],
     ['border','白フチ',0,20,'border-wrap'],
@@ -99,7 +108,10 @@
   function setPreset(target,name){
     for(const [control] of toneControls)target[control]=presets[name]?(baseTone[control]??0):0;
     target.preset=name;
-    target.layered=!!presets[name];
+    target.layered=!!presets[name]&&name!=='natural';
+    if(name==='natural'){
+      for(const [control,field] of Object.entries(naturalControls))target[control]=MuseNatural.defaults[field];
+    }
     target.naturalProfile=target.layered;
     target.lookStrength=target.layered?100:0;
     target.paperLift=0;
@@ -110,17 +122,23 @@
     try{
       const stored=JSON.parse(localStorage.getItem(key));
       if(!stored||typeof stored!=='object')return setPreset(next,'natural');
-      for(const [name,,min,max] of controls)if(Number.isFinite(stored[name]))next[name]=E.clamp(stored[name],min,max);
+      const storedMuse=stored.preset==='natural'&&Number.isFinite(stored.lift);
+      for(const [name,,min,max] of controls){
+        const [lower,upper]=(storedMuse&&naturalRanges[name])||[min,max];
+        if(Number.isFinite(stored[name]))next[name]=E.clamp(stored[name],lower,upper);
+      }
       for(const name of ['stampEnabled','stampShadow','signatureEnabled'])if(typeof stored[name]==='boolean')next[name]=stored[name];
       if(['white','auto','custom'].includes(stored.stampColor))next.stampColor=stored.stampColor;
       if(/^#[0-9a-f]{6}$/i.test(stored.stampCustom))next.stampCustom=stored.stampCustom;
       if(presetButtons.has(stored.preset))next.preset=stored.preset;
+      const legacyNatural=stored.preset==='natural'&&!storedMuse;
+      const storedPreset=legacyNatural?'naturalLegacy':stored.preset;
       const previous=previousPresets[stored.preset], recent=previousLayer[stored.preset];
       if(recent){
         next.paperLift=Number.isFinite(stored.paperLift)?E.clamp(stored.paperLift,0,100):0;
         const old=[recent,previous].filter(Boolean);
         if(!stored.layered&&old.some(preset=>toneControls.every(([name])=>next[name]===(preset[name]??0)))){
-          setPreset(next,stored.preset);
+          setPreset(next,storedPreset);
         }
       }
       if(stored.layered===true&&presets[stored.preset]){
@@ -139,12 +157,13 @@
         if(stored.sharp===8)next.sharp=0;
         if(stored.contrast===5)next.contrast=previousNatural[0].contrast;
       }
-      if(stored.preset==='natural'){
+      if(legacyNatural){
         next.naturalProfile=next.layered||stored.naturalProfile===true;
         if(!next.naturalProfile&&previousNatural.some(preset=>toneControls.every(([name])=>next[name]===(preset[name]??0)))){
-          setPreset(next,'natural');
+          setPreset(next,'naturalLegacy');
         }
       }
+      if(legacyNatural)next.preset=storedPreset;
       for(const name of ['ratio','size','format','quality']){
         if([...$(name).options].some(o=>o.value===stored[name]))next[name]=stored[name];
       }
@@ -152,13 +171,19 @@
     return next;
   }
   function update(){
-    for(const [name] of controls){
-      $(name).value=settings[name];$(name+'-value').value=settings[name]+unit(name);
+    const muse=settings.preset==='natural';
+    for(const [name,,min,max] of controls){
+      const range=$(name),[lower,upper]=(muse&&naturalRanges[name])||[min,max];
+      range.min=lower;range.max=upper;range.value=settings[name];
+      $(name+'-value').value=settings[name]+unit(name);
     }
     for(const name of ['ratio','size','format','quality','angle'])$(name).value=settings[name];
     for(const [id,button] of presetButtons)button.setAttribute('aria-pressed',String(id===settings.preset));
     $('look-wrap').hidden=!settings.layered;
-    $('natural-previous').hidden=!settings.layered||settings.preset!=='natural';
+    $('strength-wrap').hidden=muse;
+    $('natural-previous').hidden=!settings.layered||settings.preset!=='naturalLegacy';
+    for(const name of ['exposure','balance','vibrance'])$(name).parentElement.hidden=muse;
+    for(const name of ['lift','line'])$(name).parentElement.hidden=!muse;
     $('preset-current').textContent='適用中：'+(presets[settings.preset]||(settings.preset==='custom'?'手動調整':'補正なし'));
     $('angle-value').value=settings.angle+'°';
     const showSignature=!!signature&&settings.signatureEnabled;
@@ -205,11 +230,16 @@
     ctx(result).drawImage(image,0,0,result.width,result.height);
     return result;
   }
-  let autoApplied=false;
+  let firstImageLoaded=false;
   function load(image,name){
-    autoApplied=false;cropPreview=false;cropProjection=null;
+    cropPreview=false;cropProjection=null;
     forgetDownload();source=fit(image,3200);filename=name;geometricCache=null;
-    settings=readSettings();$('stamp-details').open=false;stack=[clone(settings)];step=0;view='after';corners=true;rectangle=true;activeTab='crop';
+    settings=readSettings();
+    if(!firstImageLoaded){
+      firstImageLoaded=true;
+      setPreset(settings,'natural');
+    }
+    $('stamp-details').open=false;stack=[clone(settings)];step=0;view='after';corners=true;rectangle=true;activeTab='crop';
     $('change-photo').append($('photo-picker'));$('example').hidden=true;$('photo-picker-text').textContent='写真を変更';
     $('file-name').textContent=name;$('editor').disabled=false;$('empty').hidden=true;$('image-box').hidden=false;
     zoom=1;$('edit-tabs').hidden=false;$('crop-tools').disabled=false;views.forEach(b=>b.disabled=false);
@@ -259,14 +289,22 @@
     }
     const grainScale=E.clamp(Math.max(input.width,input.height)/Math.max(width,height),1,2.2);
     input.width=0;input.height=0;
-    const raw=draw.getImageData(0,0,w,h);
-    const result={signature,image,raw,grainScale,profile:E.paper(raw.data,w,h)};
+    const result={signature,image,grainScale};
     if(cache)geometricCache=result;
     return result;
   }
   function renderImage(max,corrected,keep=true){
     const geometry=geometryFor(max,keep);
     if(!corrected)return geometry.image;
+    if(settings.preset==='natural'){
+      const adjustments={...MuseNatural.defaults};
+      for(const [control,field] of Object.entries(naturalControls))adjustments[field]=settings[control];
+      const output=MuseNatural.applyAdjustments(geometry.image,adjustments);
+      if(!keep)geometry.image.width=0;
+      return output;
+    }
+    geometry.raw??=ctx(geometry.image).getImageData(0,0,geometry.image.width,geometry.image.height);
+    geometry.profile??=E.paper(geometry.raw.data,geometry.image.width,geometry.image.height);
     const output=keep?canvas(geometry.image.width,geometry.image.height):geometry.image,draw=ctx(output);
     const data=keep?draw.createImageData(output.width,output.height):geometry.raw;
     if(keep)data.data.set(geometry.raw.data);
@@ -373,7 +411,9 @@
       output.setAttribute('aria-label',corners?'トリミング範囲':view==='before'?'補正前のプレビュー':'補正後のプレビュー');
       $('image-box').classList.toggle('transparent',settings.stampEnabled&&!fullCrop&&view!=='before');
       before.hidden=!split;$('divider').hidden=!split;$('split-control').hidden=!split;$('corners').hidden=!corners;
-      const previewMax=Math.min(1150,Math.max(650,Math.ceil($('stage').clientWidth*1.35)));
+      const previewMax=settings.preset==='natural'&&!fullCrop
+        ? Math.min(1600,Number(settings.size))
+        : Math.min(1150,Math.max(650,Math.ceil($('stage').clientWidth*1.35)));
       if(fullCrop)showRaw(output,rotated(previewMax));
       else if(view==='before')showRaw(output,renderImage(previewMax,false));
       else{
@@ -412,7 +452,7 @@
   $('split').oninput=updateSplit;
   window.addEventListener('resize',fitDisplay);
   function applyPreset(name){
-    if(settings.layered&&presets[name]){
+    if(settings.layered&&presets[name]&&name!=='natural'&&name!=='naturalLegacy'){
       settings.preset=name;
       settings.lookStrength=100;
     }else setPreset(settings,name);
@@ -420,11 +460,7 @@
     commit();showView('after');
     message('');
   }
-  $('auto').onclick=()=>{
-    const name=(!autoApplied||!presets[settings.preset])?'natural':settings.preset;
-    autoApplied=true;
-    applyPreset(name);
-  };
+  $('auto').onclick=()=>applyPreset('natural');
   for(const name of ['ratio','size','format','quality'])$(name).onchange=()=>{settings[name]=$(name).value;commit();showView('after')};
   const showStamp=()=>{commit();showView('after')};
   $('stamp-toggle').onclick=()=>{settings.stampEnabled=!settings.stampEnabled;showStamp()};
