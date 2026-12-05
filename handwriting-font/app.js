@@ -263,25 +263,48 @@ for (const id of ['pen', 'pencil', 'eraser']) $(id).onclick = () => {
  tool = id;
  for (const candidate of ['pen', 'pencil', 'eraser']) $(candidate).setAttribute('aria-pressed', candidate === id);
 };
-function drawPart(stroke, point, previous) {
- const points = stroke.tool === 'pencil'
-  ? H.pencilPoints(previous, point, stroke.width)
-  : previous ? [previous, point] : [point];
- ctx.globalCompositeOperation = stroke.tool === 'eraser' ? 'destination-out' : 'source-over';
- ctx.fillStyle = '#272137';
- for (let i = previous ? 1 : 0; i < points.length; i++) {
-  const point = points[i], previous = points[i - 1];
-  if (previous) {
-   const corners = H.bridge(previous, point, stroke.width);
-   if (corners) {
-    ctx.beginPath();
-    ctx.moveTo(...corners[0]);
-    for (const corner of corners.slice(1)) ctx.lineTo(...corner);
-    ctx.fill();
+let graphite;
+function pencilFill() {
+ if (graphite === undefined) {
+  const tile = document.createElement('canvas');
+  tile.width = tile.height = 96;
+  const texture = tile.getContext('2d');
+  const pixels = texture.createImageData(tile.width, tile.height);
+  // Stable, overlapping grain scales add tone without changing stroke coverage.
+  let seed = 0x70726f;
+  const noise = length => Float32Array.from({length}, () => {
+   seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+   return seed / 2 ** 32;
+  });
+  const flecks = noise(32 * 32), pores = noise(16 * 16), dust = noise(96 * 96);
+  for (let y = 0; y < tile.height; y++) {
+   for (let x = 0; x < tile.width; x++) {
+    const i = y * tile.width + x;
+    const fleck = flecks[Math.floor(y / 3) * 32 + Math.floor(x / 3)];
+    const pore = pores[Math.floor(y / 6) * 16 + Math.floor(x / 6)];
+    const gray = 31 + 18 * dust[i] + 25 * fleck + 51 * pore ** 4;
+    pixels.data[i * 4] = gray + 2;
+    pixels.data[i * 4 + 1] = gray + 1;
+    pixels.data[i * 4 + 2] = gray;
+    pixels.data[i * 4 + 3] = 255;
    }
   }
-  ctx.beginPath(); ctx.arc(point[0], point[1], H.radius(stroke.width, point[2]), 0, 2 * Math.PI); ctx.fill();
+  texture.putImageData(pixels, 0, 0);
+  graphite = ctx.createPattern(tile, 'repeat');
  }
+ return graphite || '#3b3937';
+}
+function drawPart(stroke, point, previous) {
+ ctx.globalCompositeOperation = stroke.tool === 'eraser' ? 'destination-out' : 'source-over';
+ ctx.fillStyle = stroke.tool === 'pencil' ? pencilFill() : '#272137';
+ const corners = previous && H.bridge(previous, point, stroke.width);
+ if (corners) {
+  ctx.beginPath();
+  ctx.moveTo(...corners[0]);
+  for (const corner of corners.slice(1)) ctx.lineTo(...corner);
+  ctx.fill();
+ }
+ ctx.beginPath(); ctx.arc(point[0], point[1], H.radius(stroke.width, point[2]), 0, 2 * Math.PI); ctx.fill();
  ctx.globalCompositeOperation = 'source-over';
 }
 ctx.setTransform(canvas.width / H.SIZE, 0, 0, canvas.height / H.SIZE, 0, 0);
@@ -366,7 +389,7 @@ function fontBuild(snapshot, selected, cancelSignal) {
   });
  }
  return new Promise((resolve, reject) => {
-  const worker = new Worker('font-worker.js?v=4');
+  const worker = new Worker('font-worker.js?v=5');
   const stop = () => { worker.terminate(); cancelSignal?.removeEventListener('abort', abort); };
   const abort = () => { stop(); reject(new DOMException('Aborted', 'AbortError')); };
   if (cancelSignal?.aborted) { abort(); return; }
