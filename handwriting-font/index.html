@@ -5,15 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>文字工房 — 手書きフォント制作</title>
-<link rel="stylesheet" href="style.css?v=4">
-<script defer src="engine.bundle.js?v=5"></script>
-<script defer src="app.js?v=5"></script>
+<link rel="stylesheet" href="style.css?v=6">
+<script defer src="engine.bundle.js?v=6"></script>
+<script defer src="character-sets.js?v=6"></script>
+<script defer src="app.js?v=6"></script>
 </head>
 <body>
 <noscript><p>この画面では文字工房を実行できません。Safariなどのブラウザで公開ページを開いてください。 <a href="https://somedarling.github.io/site/handwriting-font/">文字工房の公開ページ</a></p></noscript>
 <header class="top">
  <div class="identity"><span class="brand" aria-hidden="true">あ</span><div><h1>文字工房</h1><p>手書きフォント制作</p></div></div>
- <div class="project-actions"><span id="status" role="status">制作データを読み込み中…</span><button id="retry" hidden>保存を再試行</button><button id="backup">JSON保存</button><label class="file-choice" for="import-file"><input type="file" id="import-file" disabled><span>JSON読み込み</span></label></div>
+ <div class="project-actions"><span id="status" role="status">制作データを読み込み中…</span><span id="backup-status" role="status"></span><button id="retry" hidden>保存を再試行</button><button id="backup">JSON保存</button><button id="backup-compressed" hidden>圧縮して保存</button><label class="file-choice" for="import-file"><input type="file" id="import-file" accept=".json,.gz,application/json,application/gzip" disabled><span>JSON読み込み</span></label></div>
 </header>
 <main>
 <section class="project" aria-label="フォントの設定">
@@ -50,7 +51,7 @@
     <div id="metrics"></div>
     <div class="placement"><span>書き出し時の字形</span><span id="placement-glyph" aria-hidden="true">—</span></div>
     <button id="reset-metrics">配置を戻す</button></details>
-    <button class="danger" id="clear">この字形を削除</button>
+    <button class="danger" id="clear" title="編集中の1文字をすべて消す">クリア</button>
     <button id="remove-extra" hidden>追加一覧から外す</button>
    </div></div>
   </section>
