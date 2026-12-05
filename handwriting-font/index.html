@@ -5,16 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>文字工房 — 手書きフォント制作</title>
-<link rel="stylesheet" href="style.css?v=6">
-<script defer src="engine.bundle.js?v=6"></script>
+<link rel="stylesheet" href="style.css?v=7">
+<script defer src="engine.bundle.js?v=8"></script>
 <script defer src="character-sets.js?v=6"></script>
-<script defer src="app.js?v=6"></script>
+<script defer src="app.js?v=8"></script>
 </head>
 <body>
 <noscript><p>この画面では文字工房を実行できません。Safariなどのブラウザで公開ページを開いてください。 <a href="https://somedarling.github.io/site/handwriting-font/">文字工房の公開ページ</a></p></noscript>
 <header class="top">
  <div class="identity"><span class="brand" aria-hidden="true">あ</span><div><h1>文字工房</h1><p>手書きフォント制作</p></div></div>
- <div class="project-actions"><span id="status" role="status">制作データを読み込み中…</span><span id="backup-status" role="status"></span><button id="retry" hidden>保存を再試行</button><button id="backup">JSON保存</button><button id="backup-compressed" hidden>圧縮して保存</button><label class="file-choice" for="import-file"><input type="file" id="import-file" accept=".json,.gz,application/json,application/gzip" disabled><span>JSON読み込み</span></label></div>
+ <div class="project-actions"><span id="status" role="status">制作データを読み込み中…</span><span id="backup-status" role="status"></span><button id="retry" hidden>保存を再試行</button><button id="backup">JSON保存</button><button id="backup-compressed" hidden>圧縮して保存</button><button id="backup-next-part" hidden></button><button id="cancel-reading" hidden>読み込みを中止</button><label class="file-choice" for="import-file"><input type="file" id="import-file" accept=".json,.gz,application/json,application/gzip" disabled><span>JSON読み込み</span></label></div>
 </header>
 <main>
 <section class="project" aria-label="フォントの設定">
@@ -39,13 +39,13 @@
     <button id="undo" type="button">取り消す</button><button id="redo" type="button">やり直す</button>
    </div>
    <div class="drawing-layout"><div>
-    <div class="paper"><div class="guides" id="guide-layer" aria-hidden="true"><span id="ghost"></span><i class="frame"></i><i class="center-x"></i><i class="center-y"></i><i class="baseline"></i></div><canvas id="ink" width="768" height="768" aria-label="文字を直接描くキャンバス"></canvas></div>
-    <p class="help">枠と中心線を目安に、ペン・指・マウスで描けます。</p>
+    <div class="paper"><div class="guides" id="guide-layer" aria-hidden="true"><span id="ghost"></span><i class="center-x"></i><i class="center-y"></i></div><canvas id="ink" width="768" height="768" aria-label="文字を直接描くキャンバス"></canvas></div>
+    <p class="help">正方形の内側に描けます。</p><p class="help" id="legacy-view" hidden>既存の線が欠けないよう、字形全体を表示しています。新しい線は従来の描画範囲に入ります。</p>
    </div><div class="options">
     <label class="slider">ペン・鉛筆の太さ <output id="width-value"></output><input type="range" id="width" min="6" max="100" step="1"></label>
     <label class="slider">消しゴムの太さ <output id="eraserWidth-value"></output><input type="range" id="eraserWidth" min="6" max="100" step="1"></label>
     <label class="check"><input id="pressure" type="checkbox"> 筆圧を使う</label>
-    <label class="check"><input id="guides" type="checkbox"> ガイドを表示</label>
+    <label class="check"><input id="guides" type="checkbox"> 見本文字と中心線を表示</label>
     <details open><summary>字形の配置</summary>
     <p class="help">位置・回転・大きさ・文字幅は「書き出し時の字形」とTTFに反映されます。</p>
     <div id="metrics"></div>
@@ -68,6 +68,6 @@
 <p class="privacy">制作データはこのブラウザに保存され、端末間で同期されません。移行やバックアップにはJSON保存を使ってください。</p>
 </main>
 <dialog id="import-dialog" aria-labelledby="import-title"><h2 id="import-title">制作データを読み込む</h2><p id="import-summary"></p><p>統合では同じ文字の現在の字形を保持します。置換の前にJSONバックアップを取れます。</p>
-<div class="tools"><button id="import-backup">現在のJSONを保存</button><button id="merge">統合</button><button class="danger" id="replace">置換</button><form method="dialog"><button>閉じる</button></form></div></dialog>
+<div class="tools"><button id="import-backup">現在のJSONを保存</button><button id="import-backup-next-part" hidden></button><button id="merge">統合</button><button class="danger" id="replace">置換</button><form method="dialog"><button>閉じる</button></form></div></dialog>
 </body>
 </html>
