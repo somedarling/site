@@ -3,10 +3,14 @@ const $ = id => document.getElementById(id);
 const H = Handwriting;
 const canvas = $('ink');
 const ctx = canvas.getContext('2d');
-const drawingStart = H.DRAWING_INSET, drawingEnd = H.SIZE - drawingStart;
-const paper = canvas.parentElement, drawingSize = drawingEnd - drawingStart;
-paper.style.setProperty('--paper-canvas-size', H.SIZE / drawingSize * 100 + '%');
-paper.style.setProperty('--paper-canvas-offset', -drawingStart / drawingSize * 100 + '%');
+const paper = canvas.parentElement;
+let editorInset = H.DRAWING_INSET;
+function setEditorFrame(inset) {
+ editorInset = inset;
+ const span = H.SIZE - 2 * inset;
+ const sx = canvas.width / span, sy = canvas.height / span;
+ ctx.setTransform(sx, 0, 0, sy, -inset * sx, -inset * sy);
+}
 const range = (a, b) => Array.from({length: b - a + 1}, (_, i) => String.fromCodePoint(a + i));
 const commonKanji = [...'一二三四五六七八九十百千万人年月日時分上下左右山川田森木林花草空海水火風雨雪星月光春夏秋冬朝昼夜大小多少学校先生友名前読書文字手心色絵紙音夢猫犬鳥魚道駅家町国日本言語今日明昨日何新古白黒赤青緑金銀'];
 const jis = [...CharacterSets.jis1, ...CharacterSets.jis2];
@@ -425,24 +429,19 @@ function drawPart(stroke, point, previous, target = ctx, pencilPath) {
  target.beginPath(); target.arc(point[0], point[1], H.radius(stroke.width, point[2]), 0, 2 * Math.PI); target.fill();
  target.globalCompositeOperation = 'source-over';
 }
-ctx.setTransform(canvas.width / H.SIZE, 0, 0, canvas.height / H.SIZE, 0, 0);
 let canvasImage, imageSource, imageThickness, imageLoading = false, imageError = false, imageTicket = 0;
-function showFullGlyph(current) {
- let overflows = false;
- // The area used by new strokes is fixed. Inspect only the outer strips for
- // older ink, and keep the full original canvas visible when any is occupied.
- if (canvasImage || current.strokes.some(line => !line.bounded && line.tool !== 'eraser')) {
-  const w = canvas.width, h = canvas.height;
-  const x = Math.floor(w * drawingStart / H.SIZE), y = Math.floor(h * drawingStart / H.SIZE);
-  const strips = [[0,0,w,y],[0,h-y,w,y],[0,y,x,h-2*y],[w-x,y,x,h-2*y]];
-  overflows = strips.some(rect => {
-   const data = ctx.getImageData(...rect).data;
-   for (let i = 3; i < data.length; i += 4) if (data[i]) return true;
-   return false;
-  });
- }
- paper.classList.toggle('full-glyph', overflows || hasImage(current));
- $('legacy-view').hidden = !overflows;
+let legacySurface;
+function hasOuterInk(surface) {
+ const {width, height} = surface;
+ const x = Math.floor(width * H.DRAWING_INSET / H.SIZE);
+ const y = Math.floor(height * H.DRAWING_INSET / H.SIZE);
+ const target = surface.getContext('2d');
+ const strips = [[0,0,width,y],[0,height-y,width,y],[0,y,x,height-2*y],[width-x,y,x,height-2*y]];
+ return strips.some(rect => {
+  const data = target.getImageData(...rect).data;
+  for (let i = 3; i < data.length; i += 4) if (data[i]) return true;
+  return false;
+ });
 }
 function paintInk(target,current,image) {
  target.clearRect(0,0,H.SIZE,H.SIZE);
@@ -504,10 +503,24 @@ let adjustLayer, adjustInk, adjustImage, adjustWeight, adjustStrokes, adjustBoun
 // the underlying ink or its thickness changes.
 function paintGlyph(current) {
  if (!adjusting) {
-  paintInk(ctx,current,canvasImage);
-  showFullGlyph(current);
+  const imported = hasImage(current);
+  let hasLegacyMargin = false;
+  if (!imported && current.strokes.some(line => !line.bounded && line.tool !== 'eraser')) {
+   // The offscreen glyph uses the original em square. Keep older marks that
+   // extend beyond the standard writing frame available for editing.
+   legacySurface ??= makeSurface(canvas.width);
+   paintSurface(legacySurface, current, null);
+   hasLegacyMargin = hasOuterInk(legacySurface);
+  }
+  setEditorFrame(imported || hasLegacyMargin ? 0 : H.DRAWING_INSET);
+  if (hasLegacyMargin) {
+   ctx.clearRect(0,0,H.SIZE,H.SIZE);
+   ctx.drawImage(legacySurface,0,0,H.SIZE,H.SIZE);
+  } else paintInk(ctx,current,canvasImage);
+  $('legacy-view').hidden = !(imported || hasLegacyMargin);
   return;
  }
+ setEditorFrame(0);
  $('legacy-view').hidden = true;
  if (!adjustLayer) adjustLayer = makeSurface(canvas.width);
  if (adjustStrokes !== current.strokes || adjustImage !== canvasImage) {
@@ -605,11 +618,13 @@ function glyphPointCount(glyph) {
  return pointCounts.get(glyph);
 }
 const clamp = (x, lo = 0, hi = H.SIZE) => Math.max(lo, Math.min(x, hi));
-function drawingPoint(event, rect) {
- return [(event.clientX - rect.left) * H.SIZE / rect.width, (event.clientY - rect.top) * H.SIZE / rect.height];
+function drawingPoint(event, {rect, inset, end}) {
+ const span = end - inset;
+ return [inset + (event.clientX - rect.left) * span / rect.width,
+  inset + (event.clientY - rect.top) * span / rect.height];
 }
-function inDrawingFrame([x, y]) {
- return x >= drawingStart && x <= drawingEnd && y >= drawingStart && y <= drawingEnd;
+function inDrawingFrame([x, y], {inset, end}) {
+ return x >= inset && x <= end && y >= inset && y <= end;
 }
 function appendPoint(point) {
  if (!stroke.remaining) return;
@@ -627,12 +642,13 @@ function appendPoint(point) {
  drawPart(stroke,point,previous,ctx,stroke.pencilPath);
 }
 function addPoint(event) {
- const position = drawingPoint(event, stroke.rect);
+ const position = drawingPoint(event, stroke);
+ const {inset, end} = stroke;
  const pressure = stroke.pressure && event.pointerType === 'pen' && event.pressure > 0
   ? clamp(Math.round(event.pressure * 100), 2, 100) : stroke.lastPressure;
  stroke.lastPressure = pressure;
  const [x, y] = position;
- if (inDrawingFrame(position)) {
+ if (inDrawingFrame(position, stroke)) {
   appendPoint([Math.round(x), Math.round(y), pressure]);
   return;
  }
@@ -641,16 +657,16 @@ function addPoint(event) {
   // End at the first edge crossed. Re-entry always starts a new segment.
   const [lx, ly, lp] = last;
   const edge = Math.max(0, Math.min(1,
-   x < drawingStart ? (drawingStart - lx) / (x - lx) : x > drawingEnd ? (drawingEnd - lx) / (x - lx) : 1,
-   y < drawingStart ? (drawingStart - ly) / (y - ly) : y > drawingEnd ? (drawingEnd - ly) / (y - ly) : 1));
+   x < inset ? (inset - lx) / (x - lx) : x > end ? (end - lx) / (x - lx) : 1,
+   y < inset ? (inset - ly) / (y - ly) : y > end ? (end - ly) / (y - ly) : 1));
   appendPoint([Math.round(lx + (x - lx) * edge), Math.round(ly + (y - ly) * edge), Math.round(lp + (pressure - lp) * edge)]);
  }
  stroke.points = null;
 }
 canvas.addEventListener('pointerdown', event => {
  if (!ready || importing || reading || adjusting || imageLoading || imageError || stroke || event.button !== 0) return;
- const rect = canvas.getBoundingClientRect();
- if (!inDrawingFrame(drawingPoint(event, rect))) return;
+ const frame = {rect:canvas.getBoundingClientRect(), inset:editorInset, end:H.SIZE - editorInset};
+ if (!frame.rect.width || !frame.rect.height || !inDrawingFrame(drawingPoint(event, frame), frame)) return;
  event.preventDefault();
  finishMetrics();
  const current = glyph(), used = glyphPointCount(current);
@@ -663,16 +679,16 @@ canvas.addEventListener('pointerdown', event => {
  clearTimeout(strokeIdleTimer);
  pausePreview();
  stroke = {
-  id:event.pointerId, rect, points:null, segments:[], lastPressure:100, graphite:tool==='pencil',
+  ...frame, id:event.pointerId, points:null, segments:[], lastPressure:100, graphite:tool==='pencil',
   tool, width: project.settings[tool === 'eraser' ? 'eraserWidth' : 'width'], pressure: project.settings.pressure,
   remaining, segmentLimit
  };
- canvas.setPointerCapture(event.pointerId); H.withDrawingClip(ctx,true,()=>addPoint(event));
+ canvas.setPointerCapture(event.pointerId); addPoint(event);
 });
 canvas.addEventListener('pointermove', event => {
  if (stroke?.id !== event.pointerId) return;
  const events = event.getCoalescedEvents?.() || [];
- H.withDrawingClip(ctx,true,()=>{for(const point of events.length ? events : [event])addPoint(point);});
+ for (const point of events.length ? events : [event]) addPoint(point);
 });
 let strokeIdleTimer;
 let libraryRegistrationChanged=false;
@@ -693,12 +709,12 @@ function settleDrawing() {
 }
 function finishStroke() {
  if (!stroke) return;
- const {id, tool, width, segments, graphite} = stroke;
+ const {id, tool, width, segments, graphite, inset} = stroke;
  stroke = null;
  if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
  if (!segments.length) {settleDrawing();return;}
  const current = glyph();
- const added = segments.map(points => ({tool, width, points:H.packPoints(points), bounded:true,...(graphite ? {graphite:true} : {})}));
+ const added = segments.map(points => ({tool, width, points:H.packPoints(points), ...(inset ? {bounded:true} : {}), ...(graphite ? {graphite:true} : {})}));
  const next = {...current, strokes:[...current.strokes, ...added]};
  if (tool === 'eraser') {
   // A fully erased glyph is unregistered. Undo still holds its former strokes.
@@ -717,7 +733,7 @@ function finishStroke() {
 }
 canvas.addEventListener('pointerup', event => {
  if (stroke?.id !== event.pointerId) return;
- H.withDrawingClip(ctx,true,()=>addPoint(event)); finishStroke();
+ addPoint(event); finishStroke();
 });
 for (const type of ['pointercancel', 'lostpointercapture']) canvas.addEventListener(type, event => {
  if (stroke?.id === event.pointerId) finishStroke();

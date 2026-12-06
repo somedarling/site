@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>文字工房 — 手書きフォント制作</title>
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=11">
 <script defer src="engine.bundle.js?v=10"></script>
 <script defer src="character-sets.js?v=6"></script>
-<script defer src="app.js?v=10"></script>
+<script defer src="app.js?v=11"></script>
 </head>
 <body>
 <noscript><p>この画面では文字工房を実行できません。Safariなどのブラウザで公開ページを開いてください。 <a href="https://somedarling.github.io/site/handwriting-font/">文字工房の公開ページ</a></p></noscript>
@@ -41,7 +41,7 @@
    </div>
    <div class="drawing-layout"><div>
     <div class="paper"><div class="guides" id="guide-layer" aria-hidden="true"><span id="ghost"></span><i class="center-x"></i><i class="center-y"></i></div><canvas id="ink" width="768" height="768" aria-label="文字を直接描くキャンバス"></canvas></div>
-    <p class="help" id="drawing-hint">正方形の内側に描けます。</p><p class="help" id="legacy-view" hidden>既存の線が欠けないよう、字形全体を表示しています。新しい線は従来の描画範囲に入ります。</p>
+    <p class="help" id="drawing-hint">正方形の内側に描けます。</p><p class="help" id="legacy-view" hidden>元の余白と位置を保つため、字形全体を表示しています。この枠の端まで描けます。</p>
    </div><div class="options">
     <label class="slider">ペン・鉛筆の太さ <output id="width-value"></output><input type="range" id="width" min="6" max="100" step="1"></label>
     <label class="slider">消しゴムの太さ <output id="eraserWidth-value"></output><input type="range" id="eraserWidth" min="6" max="100" step="1"></label>
