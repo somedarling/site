@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>文字工房 — 手書きフォント制作</title>
-<link rel="stylesheet" href="style.css?v=7">
-<script defer src="engine.bundle.js?v=8"></script>
+<link rel="stylesheet" href="style.css?v=9">
+<script defer src="engine.bundle.js?v=9"></script>
 <script defer src="character-sets.js?v=6"></script>
-<script defer src="app.js?v=8"></script>
+<script defer src="app.js?v=9"></script>
 </head>
 <body>
 <noscript><p>この画面では文字工房を実行できません。Safariなどのブラウザで公開ページを開いてください。 <a href="https://somedarling.github.io/site/handwriting-font/">文字工房の公開ページ</a></p></noscript>
@@ -36,21 +36,22 @@
    <div class="heading"><h2 id="drawing-title">字形を描く</h2><span class="chip" id="current"></span></div>
    <div class="tools">
     <div class="tool-group" aria-label="描画ツール"><button id="pen" type="button" aria-pressed="true">ペン</button><button id="pencil" type="button" aria-pressed="false">鉛筆</button><button id="eraser" type="button" aria-pressed="false">消しゴム</button></div>
+    <div class="tool-group" aria-label="編集モード"><button type="button" id="draw-mode" aria-pressed="true">描く</button><button type="button" id="adjust-mode" aria-pressed="false">字形を調整</button></div>
     <button id="undo" type="button">取り消す</button><button id="redo" type="button">やり直す</button>
    </div>
    <div class="drawing-layout"><div>
     <div class="paper"><div class="guides" id="guide-layer" aria-hidden="true"><span id="ghost"></span><i class="center-x"></i><i class="center-y"></i></div><canvas id="ink" width="768" height="768" aria-label="文字を直接描くキャンバス"></canvas></div>
-    <p class="help">正方形の内側に描けます。</p><p class="help" id="legacy-view" hidden>既存の線が欠けないよう、字形全体を表示しています。新しい線は従来の描画範囲に入ります。</p>
+    <p class="help" id="drawing-hint">正方形の内側に描けます。</p><p class="help" id="legacy-view" hidden>既存の線が欠けないよう、字形全体を表示しています。新しい線は従来の描画範囲に入ります。</p>
    </div><div class="options">
     <label class="slider">ペン・鉛筆の太さ <output id="width-value"></output><input type="range" id="width" min="6" max="100" step="1"></label>
     <label class="slider">消しゴムの太さ <output id="eraserWidth-value"></output><input type="range" id="eraserWidth" min="6" max="100" step="1"></label>
     <label class="check"><input id="pressure" type="checkbox"> 筆圧を使う</label>
     <label class="check"><input id="guides" type="checkbox"> 見本文字と中心線を表示</label>
-    <details open><summary>字形の配置</summary>
-    <p class="help">位置・回転・大きさ・文字幅は「書き出し時の字形」とTTFに反映されます。</p>
+    <details open id="glyph-adjustments"><summary>字形の調整</summary>
+    <p class="help">選択中の1文字を調整します。筆跡や画像を編集するときは「描く」に戻れます。</p>
     <div id="metrics"></div>
     <div class="placement"><span>書き出し時の字形</span><span id="placement-glyph" aria-hidden="true">—</span></div>
-    <button id="reset-metrics">配置を戻す</button></details>
+    <button id="reset-metrics">すべて初期値に戻す</button></details>
     <button class="danger" id="clear" title="編集中の1文字をすべて消す">クリア</button>
     <button id="remove-extra" hidden>追加一覧から外す</button>
    </div></div>

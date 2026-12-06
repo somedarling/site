@@ -38,25 +38,59 @@ let currentFont = null, external = false, previewTimer, previewVersion = 0;
 const undo = new Map(), redo = new Map();
 const glyph = () => project.glyphs[character] || H.blank();
 const hasInk = char => Boolean(project.glyphs[char]?.imageKey || project.glyphs[char]?.image || project.glyphs[char]?.strokes.some(stroke => stroke.tool !== 'eraser'));
-const metricLabels = {x: '左右位置', y: '上下位置', rotate: '回転', scale: '大きさ', advance: '文字幅'};
-const metricOutput = (key, value) => key === 'scale' ? value + '%' : key === 'rotate' ? value + '°' : String(value);
-for (const [key, [min, max, step]] of Object.entries(H.metricLimits)) {
- const label = document.createElement('label');
- label.className = 'slider';
+let adjusting = false;
+const metricDefaults = H.standardMetrics();
+const percentMetrics = new Set(['scale','stretchX','stretchY']);
+const metricLabels = {scale:'大きさ',stretchX:'横幅',stretchY:'高さ',weight:'線の太さ（増減）',
+ rotate:'角度',x:'左右位置',y:'上下位置',advance:'送り幅'};
+const metricOutput = (key,value) => percentMetrics.has(key) ? value + '%' :
+ key === 'rotate' ? value + '°' : (['weight','x','y'].includes(key) && value > 0 ? '+' : '') + value;
+const defaultMetric = (current,key) => current.metrics[key] === metricDefaults[key] && (key !== 'weight' || !current.imageStroke);
+function setAdjusting(value) {
+ adjusting = value;
+ paper.classList.toggle('adjusting', value);
+ $('draw-mode').setAttribute('aria-pressed', String(!value));
+ $('adjust-mode').setAttribute('aria-pressed', String(value));
+ $('drawing-hint').textContent = value ? '選択中の文字に調整を表示しています。' : '正方形の内側に描けます。';
+}
+for (const [key, [min,max,step]] of Object.entries(H.metricLimits)) {
+ const row = document.createElement('div'), label = document.createElement('label');
+ row.className = 'metric-row'; label.className = 'slider';
  label.htmlFor = 'metric-' + key;
- const output = document.createElement('output');
- const slider = document.createElement('input');
+ const output = document.createElement('output'), slider = document.createElement('input');
+ const reset = document.createElement('button');
+ reset.type = 'button'; reset.className = 'metric-reset'; reset.textContent = '戻す';
+ reset.id = label.htmlFor + '-reset';
+ reset.setAttribute('aria-label', metricLabels[key] + 'を初期値に戻す');
  slider.type = 'range'; slider.id = label.htmlFor; slider.min = min; slider.max = max; slider.step = step;
- // Capture one undo entry across the entire slider gesture.
  slider.addEventListener('input', () => {
-  if (stroke || !ready) return;
+  if (stroke || !ready || importing || reading) return;
+  const value = Number(slider.value);
+  if (value === glyph().metrics[key]) return;
+  setAdjusting(true);
   metricStart ??= glyph();
-  applyGlyph({...glyph(), metrics: {...glyph().metrics, [key]: Number(slider.value)}});
+  applyGlyph({...glyph(),metrics:{...glyph().metrics,[key]:value}});
  });
  slider.addEventListener('change', finishMetrics);
- label.append(metricLabels[key], output, slider);
- $('metrics').append(label);
+ reset.onclick = () => {
+  const current = glyph();
+  if (!ready || stroke || importing || reading || defaultMetric(current,key)) return;
+  finishMetrics(); setAdjusting(true);
+  const next = {...current,metrics:{...current.metrics,[key]:metricDefaults[key]}};
+  if (key === 'weight' && next.imageStroke) next.imageStroke = 0;
+  commitGlyph(next);
+ };
+ label.append(metricLabels[key],output,slider);
+ row.append(label,reset); $('metrics').append(row);
 }
+$('draw-mode').onclick = () => {
+ if (stroke) return;
+ finishMetrics(); setAdjusting(false); repaint();
+};
+$('adjust-mode').onclick = () => {
+ if (stroke) return;
+ setAdjusting(true); $('glyph-adjustments').open = true; repaint();
+};
 function status(message, problem = false) {
  $('status').textContent = message;
  $('status').classList.toggle('error', problem);
@@ -174,6 +208,7 @@ function displayLibrary() {
   return button;
  });
  grid.replaceChildren(...buttons);
+ for (const button of buttons) queueThumbnail(button,project.glyphs[button.dataset.char]);
  if (!buttons.length) grid.textContent = '該当する文字がありません。';
  buttons.find(button => button.dataset.char === focus)?.focus({preventScroll: true});
  $('page').textContent = (page + 1) + ' / ' + pages;
@@ -204,6 +239,7 @@ $('add-form').onsubmit = event => {
 };
 function selectGlyph(char) {
  finishStroke(); finishMetrics(); character = char;
+ if (!hasInk(char)) setAdjusting(false);
  displayLibrary(); refreshEditor(); schedulePreview();
 }
 function refreshEditor() {
@@ -212,11 +248,13 @@ function refreshEditor() {
  $('ghost').textContent = character;
  for (const [key, value] of Object.entries(current.metrics)) {
   const control = $('metric-' + key);
-  control.value = value; control.previousElementSibling.value = metricOutput(key, value);
+  control.value = value; control.previousElementSibling.value = metricOutput(key,value);
+  $(control.id + '-reset').disabled = defaultMetric(current,key);
  }
  $('undo').disabled = !undo.get(character)?.length;
  $('redo').disabled = !redo.get(character)?.length;
  $('clear').disabled = !project.glyphs[character];
+ $('reset-metrics').disabled = Object.keys(metricDefaults).every(key => defaultMetric(current,key));
  $('remove-extra').hidden = !project.extra.includes(character);
  $('guide-layer').hidden = !$('guides').checked;
  repaint();
@@ -232,6 +270,10 @@ function applyGlyph(value) {
  const registered = hasInk(character);
  replaceGlyph(value); refreshEditor();
  if (registered !== hasInk(character)) displayLibrary();
+ else {
+  const tile = [...$('grid').children].find(button => button.dataset.char === character);
+  if (tile) queueThumbnail(tile,project.glyphs[character]);
+ }
  changed(); schedulePreview();
 }
 function remember(map, char, value) {
@@ -245,7 +287,11 @@ function commitGlyph(value) {
 }
 function finishMetrics() {
  if (!metricStart) return;
- remember(undo, character, metricStart); redo.delete(character); metricStart = null;
+ const previous = metricStart;
+ metricStart = null;
+ if (!Object.entries(previous.metrics).every(([key,value]) => glyph().metrics[key] === value)) {
+  remember(undo,character,previous); redo.delete(character);
+ }
  refreshEditor();
 }
 function restoreHistory(from, to) {
@@ -257,7 +303,13 @@ function restoreHistory(from, to) {
 }
 $('undo').onclick = () => restoreHistory(undo, redo);
 $('redo').onclick = () => restoreHistory(redo, undo);
-$('reset-metrics').onclick = () => { if (ready && !stroke) { finishMetrics(); commitGlyph({...glyph(), metrics: H.standardMetrics()}); } };
+$('reset-metrics').onclick = () => {
+ if (!ready || stroke || importing || reading || $('reset-metrics').disabled) return;
+ finishMetrics(); setAdjusting(true);
+ const next = {...glyph(),metrics:H.standardMetrics()};
+ if (next.imageStroke) next.imageStroke = 0;
+ commitGlyph(next);
+};
 $('clear').onclick = () => {
  if (!ready || stroke) return;
  if (confirm('「' + character + '」の線と配置を削除しますか？ この画面を開いている間は取り消せます。')) {
@@ -329,18 +381,18 @@ function pencilFill() {
  }
  return graphite || '#3b3937';
 }
-function drawPart(stroke, point, previous) {
- ctx.globalCompositeOperation = stroke.tool === 'eraser' ? 'destination-out' : 'source-over';
- ctx.fillStyle = stroke.tool === 'pencil' ? pencilFill() : '#272137';
+function drawPart(stroke, point, previous, target = ctx) {
+ target.globalCompositeOperation = stroke.tool === 'eraser' ? 'destination-out' : 'source-over';
+ target.fillStyle = stroke.tool === 'pencil' ? pencilFill() : '#272137';
  const corners = previous && H.bridge(previous, point, stroke.width);
  if (corners) {
-  ctx.beginPath();
-  ctx.moveTo(...corners[0]);
-  for (const corner of corners.slice(1)) ctx.lineTo(...corner);
-  ctx.fill();
+  target.beginPath();
+  target.moveTo(...corners[0]);
+  for (const corner of corners.slice(1)) target.lineTo(...corner);
+  target.fill();
  }
- ctx.beginPath(); ctx.arc(point[0], point[1], H.radius(stroke.width, point[2]), 0, 2 * Math.PI); ctx.fill();
- ctx.globalCompositeOperation = 'source-over';
+ target.beginPath(); target.arc(point[0], point[1], H.radius(stroke.width, point[2]), 0, 2 * Math.PI); target.fill();
+ target.globalCompositeOperation = 'source-over';
 }
 ctx.setTransform(canvas.width / H.SIZE, 0, 0, canvas.height / H.SIZE, 0, 0);
 let canvasImage, imageSource, imageThickness, imageLoading = false, imageError = false, imageTicket = 0;
@@ -361,18 +413,128 @@ function showFullGlyph(current) {
  paper.classList.toggle('full-glyph', overflows);
  $('legacy-view').hidden = !overflows;
 }
-function paintGlyph(current) {
- ctx.clearRect(0, 0, H.SIZE, H.SIZE);
- if (canvasImage) ctx.drawImage(canvasImage, 0, 0, H.SIZE, H.SIZE);
- for (const line of current.strokes) H.withDrawingClip(ctx, line.bounded, () => {
+function paintInk(target,current,image) {
+ target.clearRect(0,0,H.SIZE,H.SIZE);
+ if (image) target.drawImage(image,0,0,H.SIZE,H.SIZE);
+ for (const line of current.strokes) H.withDrawingClip(target,line.bounded,() => {
   let previous;
   for (let i = 0; i < H.pointCount(line.points); i++) {
-   const point = H.pointAt(line.points, i);
-   drawPart(line, point, previous);
+   const point = H.pointAt(line.points,i);
+   drawPart(line,point,previous,target);
    previous = point;
   }
  });
- showFullGlyph(current);
+}
+function makeSurface(size) {
+ const layer = document.createElement('canvas');
+ layer.width = layer.height = size;
+ return layer;
+}
+function paintSurface(layer,current,image) {
+ const target = layer.getContext('2d',{willReadFrequently:true});
+ target.setTransform(layer.width/H.SIZE,0,0,layer.height/H.SIZE,0,0);
+ paintInk(target,current,image);
+}
+function inkBounds(surface) {
+ const {width,height} = surface;
+ const pixels = surface.getContext('2d').getImageData(0,0,width,height).data;
+ let left=width, right=-1, top=height, bottom=-1;
+ for (let y=0,i=3; y<height; y++) for (let x=0; x<width; x++,i+=4) {
+  if (pixels[i] < 16) continue;
+  left=Math.min(left,x); right=Math.max(right,x);
+  top=Math.min(top,y); bottom=Math.max(bottom,y);
+ }
+ if (right < 0) return null;
+ return [left*H.SIZE/width,top*H.SIZE/height,(right+1)*H.SIZE/width,(bottom+1)*H.SIZE/height];
+}
+function paintAdjusted(target,surface,bounds,metrics) {
+ const [a,b,c,d,e,f] = H.glyphTransform(metrics), pivot = H.SIZE/2;
+ let extent = pivot;
+ if (bounds) {
+  for (const x of [bounds[0],bounds[2]]) for (const y of [bounds[1],bounds[3]]) {
+   extent = Math.max(extent,Math.abs(a*x+c*y+e-pivot)+8,Math.abs(b*x+d*y+f-pivot)+8);
+  }
+ }
+ const fit = pivot / extent;
+ target.clearRect(0,0,H.SIZE,H.SIZE);
+ target.save();
+ target.translate(pivot,pivot);
+ target.scale(fit,fit);
+ target.translate(-pivot,-pivot);
+ target.transform(a,b,c,d,e,f);
+ target.imageSmoothingQuality = 'high';
+ target.drawImage(surface,0,0,H.SIZE,H.SIZE);
+ target.restore();
+ return fit;
+}
+let adjustLayer, adjustInk, adjustImage, adjustWeight, adjustStrokes, adjustBounds;
+// Scale and rotation reuse the same source. Rebuild the alpha contour only when
+// the underlying ink or its thickness changes.
+function paintGlyph(current) {
+ if (!adjusting) {
+  paintInk(ctx,current,canvasImage);
+  showFullGlyph(current);
+  return;
+ }
+ $('legacy-view').hidden = true;
+ if (!adjustLayer) adjustLayer = makeSurface(canvas.width);
+ if (adjustStrokes !== current.strokes || adjustImage !== canvasImage) {
+  paintSurface(adjustLayer,current,canvasImage);
+  adjustImage = canvasImage; adjustStrokes = current.strokes; adjustWeight = undefined;
+ }
+ if (adjustWeight !== current.metrics.weight) {
+  if (adjustInk && adjustInk !== adjustLayer) adjustInk.width = 1;
+  adjustWeight = current.metrics.weight;
+  adjustInk = H.adjustedImage(adjustLayer,adjustWeight/2,adjustLayer.width);
+  adjustBounds = inkBounds(adjustInk);
+ }
+ const fit = paintAdjusted(ctx,adjustInk,adjustBounds,current.metrics);
+ $('drawing-hint').textContent = fit < 1 ? '字形全体が見えるよう縮小表示しています。' : '選択中の文字に調整を表示しています。';
+}
+const thumbnails = new Map(), thumbnailJobs = new Map();
+let drawingThumbnails = false;
+function queueThumbnail(button,current) {
+ if (!current || !hasInk(button.dataset.char)) return;
+ const cached = thumbnails.get(button.dataset.char);
+ if (cached?.glyph === current) { button.prepend(cached.surface); return; }
+ thumbnailJobs.set(button,{current,char:button.dataset.char});
+ if (!drawingThumbnails) {
+  drawingThumbnails = true;
+  setTimeout(drawThumbnails,0);
+ }
+}
+async function drawThumbnails() {
+ while (thumbnailJobs.size) {
+  const [button,{current,char}] = thumbnailJobs.entries().next().value;
+  thumbnailJobs.delete(button);
+  if (!button.isConnected || current !== project.glyphs[char]) continue;
+  let decoded, image;
+  try {
+   const file = current.image ?? (current.imageKey ? await imageFromStorage(current.imageKey) : null);
+   if (file) decoded = await H.glyphImage(file);
+   if (!button.isConnected || current !== project.glyphs[char]) continue;
+   const size = 64, surface = makeSurface(size), source = makeSurface(size*2);
+   image = decoded && H.adjustedImage(decoded,current.imageStroke || 0,source.width);
+   paintSurface(source,current,image);
+   const ink = H.adjustedImage(source,current.metrics.weight/2,source.width);
+   const target = surface.getContext('2d');
+   target.setTransform(size/H.SIZE,0,0,size/H.SIZE,0,0);
+   paintAdjusted(target,ink,inkBounds(ink),current.metrics);
+   surface.className = 'glyph-thumb'; surface.setAttribute('aria-hidden','true');
+   button.querySelector('canvas')?.remove();
+   button.prepend(surface);
+   thumbnails.delete(char); thumbnails.set(char,{glyph:current,surface});
+   if (thumbnails.size > 100) thumbnails.delete(thumbnails.keys().next().value);
+   if (ink !== source) ink.width = 1;
+   source.width = 1;
+  } catch { /* The character label stays available if its image cannot be drawn. */ }
+  finally {
+   decoded?.close?.();
+   if (image && image !== decoded) image.width = 1;
+  }
+  await new Promise(resolve => setTimeout(resolve,0));
+ }
+ drawingThumbnails = false;
 }
 function repaint() {
  const current = glyph();
@@ -451,7 +613,7 @@ function addPoint(event) {
  stroke.points = null;
 }
 canvas.addEventListener('pointerdown', event => {
- if (!ready || importing || reading || imageLoading || imageError || stroke || event.button !== 0) return;
+ if (!ready || importing || reading || adjusting || imageLoading || imageError || stroke || event.button !== 0) return;
  const rect = canvas.getBoundingClientRect();
  if (!inDrawingFrame(drawingPoint(event, rect))) return;
  event.preventDefault();
@@ -503,8 +665,9 @@ for (const type of ['pointercancel', 'lostpointercapture']) canvas.addEventListe
 
 function fontBuild(snapshot, selected, cancelSignal, onProgress) {
  const needsImage = selected.some(char => snapshot.glyphs[char]?.image || snapshot.glyphs[char]?.imageKey);
+ const needsRaster = needsImage || selected.some(char => snapshot.glyphs[char]?.metrics.weight);
  if (location.protocol === 'file:' || !('Worker' in window) ||
-     (needsImage && (!('OffscreenCanvas' in window) || !('createImageBitmap' in window)))) {
+     (needsRaster && !('OffscreenCanvas' in window)) || (needsImage && !('createImageBitmap' in window))) {
   return H.buildFont(snapshot, selected, async index => {
    if (cancelSignal?.aborted) throw new DOMException('Aborted', 'AbortError');
    if (index % 6 === 0) {
@@ -514,7 +677,7 @@ function fontBuild(snapshot, selected, cancelSignal, onProgress) {
   },imageFromStorage);
  }
  return new Promise((resolve, reject) => {
-  const worker = new Worker('font-worker.js?v=8');
+  const worker = new Worker('font-worker.js?v=9');
   const stop = () => { worker.terminate(); cancelSignal?.removeEventListener('abort', abort); };
   const abort = () => { stop(); reject(new DOMException('Aborted', 'AbortError')); };
   if (cancelSignal?.aborted) { abort(); return; }
