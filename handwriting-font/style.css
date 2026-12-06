@@ -39,9 +39,12 @@ progress{width:100%;height:.53rem;display:block;accent-color:var(--accent)}
 .tools{margin-bottom:.8rem}.tools form{margin:0}
 .drawing-layout{display:grid;grid-template-columns:minmax(0, 1fr) minmax(155px, 205px);gap:1rem;align-items:start}
 .paper{aspect-ratio:1;max-width:400px;margin:auto;border:1px dashed #9685b7;border-radius:3px;overflow:hidden;position:relative;background:#fffdfa;isolation:isolate}
-canvas,.guides{position:absolute}
-canvas{top:var(--paper-canvas-offset,-12.5%);left:var(--paper-canvas-offset,-12.5%);width:var(--paper-canvas-size,125%);height:var(--paper-canvas-size,125%);touch-action:none;user-select:none;-webkit-user-select:none;cursor:crosshair}
-.paper.full-glyph canvas{inset:0;width:100%;height:100%}
+#ink,.guides{position:absolute}
+#ink{top:var(--paper-canvas-offset,-12.5%);left:var(--paper-canvas-offset,-12.5%);width:var(--paper-canvas-size,125%);height:var(--paper-canvas-size,125%);touch-action:none;user-select:none;-webkit-user-select:none;cursor:crosshair}
+.paper.full-glyph #ink,.paper.adjusting #ink{inset:0;width:100%;height:100%}
+.paper.adjusting #ink{cursor:default}
+.glyph-thumb{display:block;width:100%;height:30px;object-fit:contain}
+.glyph-grid button:has(.glyph-thumb){font-size:.72rem}
 .guides{pointer-events:none;inset:0;container-type:inline-size}
 .guides span{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:64cqw;color:#6c608126;font-family:serif;white-space:nowrap}
 .guides i{position:absolute;border:0 dashed #9685b76b}
@@ -49,6 +52,8 @@ canvas{top:var(--paper-canvas-offset,-12.5%);left:var(--paper-canvas-offset,-12.
 .guides .center-y{inset:50% 0 auto;border-top-width:1px}
 .help{margin:.5rem 0;line-height:1.55}
 .options details{border-top:1px solid var(--line);margin:.45rem 0 .75rem;padding-top:.7rem}.options summary{cursor:pointer;font-weight:650}
+.metric-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.35rem;align-items:center}
+.metric-reset{font-size:.78rem;padding:.3rem}
 .slider{display:grid;gap:.15rem;grid-template-columns:1fr auto;align-items:center}
 .slider input{grid-column:1/-1;width:100%;height:34px;margin:0;accent-color:var(--accent)}
 .preview textarea{width:100%;resize:vertical;margin:.3rem 0 .55rem}
