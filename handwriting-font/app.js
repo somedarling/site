@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const H = Handwriting;
 const canvas = $('ink');
-const ctx = canvas.getContext('2d', {willReadFrequently: true});
+const ctx = canvas.getContext('2d');
 const drawingStart = H.DRAWING_INSET, drawingEnd = H.SIZE - drawingStart;
 const paper = canvas.parentElement, drawingSize = drawingEnd - drawingStart;
 paper.style.setProperty('--paper-canvas-size', H.SIZE / drawingSize * 100 + '%');
@@ -37,7 +37,18 @@ let ready = false, reading = false, db, storedRevision = 0, dirty = false, savin
 let currentFont = null, external = false, previewTimer, previewVersion = 0;
 const undo = new Map(), redo = new Map();
 const glyph = () => project.glyphs[character] || H.blank();
-const hasInk = char => Boolean(project.glyphs[char]?.imageKey || project.glyphs[char]?.image || project.glyphs[char]?.strokes.some(stroke => stroke.tool !== 'eraser'));
+const hasImage = item => Boolean(item?.imageKey || item?.image);
+const containsInk = item => hasImage(item) || !!item?.strokes.some(line => line.tool !== 'eraser');
+const hasInk = char => containsInk(project.glyphs[char]);
+const projectSnapshot = () => ({...project,glyphs:{...project.glyphs}});
+let projectPointCount=0, registeredCount=0;
+function indexProject() {
+ projectPointCount=registeredCount=0;
+ for(const item of Object.values(project.glyphs)) {
+  projectPointCount+=glyphPointCount(item);
+  registeredCount+=Number(containsInk(item));
+ }
+}
 let adjusting = false;
 const metricDefaults = H.standardMetrics();
 const percentMetrics = new Set(['scale','stretchX','stretchY']);
@@ -101,7 +112,8 @@ function previewStatus(message, problem = false) {
  $('preview-status').classList.toggle('error', problem);
 }
 const imageFromStorage = key => H.readStoredImage(db,key);
-let savedGlyphs = {};
+let savedGlyphs = {}, needsFullSave = false;
+const pendingGlyphs = new Map();
 const glyphKey = char => 'glyph:' + char;
 function readStorage() {
  return new Promise((resolve, reject) => {
@@ -113,7 +125,6 @@ function readStorage() {
    if (!record?.separateGlyphs) return;
    const glyphs = {};
    record.project.glyphs = glyphs;
-   savedGlyphs = glyphs;
    const cursor = store.openCursor(H.glyphRange());
    cursor.onsuccess = () => {
     const row = cursor.result;
@@ -126,7 +137,7 @@ function readStorage() {
   tx.onabort = () => reject(tx.error);
  });
 }
-function writeStorage(snapshot) {
+function writeStorage(snapshot, edits) {
  return new Promise((resolve, reject) => {
   if (!db) { reject(new Error('保存領域を開けません。')); return; }
   const tx = db.transaction('projects', 'readwrite');
@@ -137,15 +148,24 @@ function writeStorage(snapshot) {
   const {glyphs, ...metadata} = snapshot;
   request.onsuccess = () => {
    if ((request.result?.revision || 0) !== storedRevision) { conflict = true; tx.abort(); return; }
-   for (const [char, glyph] of Object.entries(glyphs)) {
-    if (glyph !== savedGlyphs[char]) store.put(glyph, glyphKey(char));
+   if (edits === undefined) {
+    for (const [char,item] of Object.entries(glyphs)) if (item !== savedGlyphs[char]) store.put(item,glyphKey(char));
+    for (const char of Object.keys(savedGlyphs)) if (!Object.hasOwn(glyphs,char)) store.delete(glyphKey(char));
+   } else for (const [char,item] of edits) {
+    if(item) store.put(item,glyphKey(char));
+    else store.delete(glyphKey(char));
    }
-   for (const char of Object.keys(savedGlyphs)) {
-    if (!Object.hasOwn(glyphs,char)) store.delete(glyphKey(char));
-   }
-   store.put({revision, project:metadata, separateGlyphs:true}, 'current');
+   store.put({revision,project:metadata,separateGlyphs:true},'current');
   };
-  tx.oncomplete = () => { storedRevision = revision; savedGlyphs = glyphs; resolve(); };
+  tx.oncomplete = () => {
+   storedRevision=revision;
+   if(edits===undefined) savedGlyphs={...glyphs};
+   else for(const [char,item] of edits) {
+    if(item)savedGlyphs[char]=item;
+    else delete savedGlyphs[char];
+   }
+   resolve();
+  };
   tx.onabort = () => reject(new Error(conflict ? '別のタブで更新されました。作業をJSONに保存してください。' : '端末内に保存できませんでした。空き容量を確認してください。'));
  });
 }
@@ -153,15 +173,18 @@ function changed() {
  dirty = true;
  status('保存待ち');
  clearTimeout(saveTimer);
- saveTimer = setTimeout(flush, 180);
+ saveTimer = setTimeout(flush, 340);
 }
 function flush() {
  clearTimeout(saveTimer);
- if (saving || !dirty || importing) return saving;
- const snapshot = project;
+ if (saving || !dirty || importing || stroke) return saving;
+ const snapshot=needsFullSave ? projectSnapshot() : project, revision=project;
+ const edits=new Map(pendingGlyphs);
  status('保存中…');
- saving = writeStorage(snapshot).then(() => {
-  dirty = project !== snapshot;
+ saving=writeStorage(snapshot,needsFullSave ? undefined : edits).then(() => {
+  needsFullSave=false;
+  for(const [char,item] of edits) if(pendingGlyphs.get(char)===item) pendingGlyphs.delete(char);
+  dirty=project!==revision;
   if (!dirty) status('端末に保存済み');
   return true;
  }).catch(error => {
@@ -169,7 +192,7 @@ function flush() {
   return false;
  }).then(ok => {
   saving = null;
-  if (ok && dirty && !importing) return flush();
+  if (ok && dirty && !importing && !stroke) saveTimer=setTimeout(flush,340);
   return ok;
  });
  return saving;
@@ -189,8 +212,8 @@ function displayLibrary() {
  const query = $('search').value.trim();
  const match = /^U\+([0-9a-f]{1,6})$/i.exec(query);
  const known = category === 'custom' ? [...new Set([...project.extra, ...Object.keys(project.glyphs).filter(char => !preset.has(char))])] : sets[category];
- const all = new Set([...preset, ...project.extra, ...Object.keys(project.glyphs)]);
- const scope = query && ['hira','kata','latin','mark'].includes(category) ? [...all] : known;
+ const scope = query && ['hira','kata','latin','mark'].includes(category)
+  ? [...new Set([...preset,...project.extra,...Object.keys(project.glyphs)])] : known;
  const list = scope.filter(char => (!query || (match ? char.codePointAt(0) === parseInt(match[1], 16) : query.includes(char))) &&
      (!$('registered').checked || hasInk(char)));
  const pages = Math.max(1, Math.ceil(list.length / PAGE));
@@ -213,7 +236,7 @@ function displayLibrary() {
  buttons.find(button => button.dataset.char === focus)?.focus({preventScroll: true});
  $('page').textContent = (page + 1) + ' / ' + pages;
  $('prev').disabled = page === 0; $('next').disabled = page + 1 >= pages;
- const registered = Object.keys(project.glyphs).filter(hasInk).length;
+ const registered = registeredCount;
  const subset = known.filter(hasInk).length;
  $('progress').textContent = '全体 ' + registered + '字';
  $('progress-bar').max = Math.max(known.length, 1);
@@ -239,10 +262,11 @@ $('add-form').onsubmit = event => {
 };
 function selectGlyph(char) {
  finishStroke(); finishMetrics(); character = char;
- if (!hasInk(char)) setAdjusting(false);
+ if (hasImage(glyph())) setAdjusting(true);
+ else if (!hasInk(char)) setAdjusting(false);
  displayLibrary(); refreshEditor(); schedulePreview();
 }
-function refreshEditor() {
+function refreshEditor(repaintInk = true) {
  const current = glyph();
  $('current').textContent = character + '  U+' + character.codePointAt(0).toString(16).toUpperCase();
  $('ghost').textContent = character;
@@ -257,14 +281,19 @@ function refreshEditor() {
  $('reset-metrics').disabled = Object.keys(metricDefaults).every(key => defaultMetric(current,key));
  $('remove-extra').hidden = !project.extra.includes(character);
  $('guide-layer').hidden = !$('guides').checked;
- repaint();
+ if (repaintInk) repaint();
 }
 function replaceGlyph(value) {
- const glyphs = {...project.glyphs};
- if (!value.image && !value.imageKey && !value.strokes.length && Object.entries(H.standardMetrics()).every(([key, baseline]) => value.metrics[key] === baseline)) {
-  delete glyphs[character];
- } else glyphs[character] = value;
- project = {...project, glyphs};
+ const glyphs=project.glyphs, previous=glyphs[character];
+ const blank=!hasImage(value) && !value.strokes.length &&
+  Object.entries(metricDefaults).every(([key,baseline])=>value.metrics[key]===baseline);
+ const next=blank ? null : value;
+ projectPointCount+=glyphPointCount(next)-glyphPointCount(previous);
+ registeredCount+=Number(containsInk(next))-Number(containsInk(previous));
+ if(next)glyphs[character]=next;
+ else delete glyphs[character];
+ pendingGlyphs.set(character,next);
+ project={...project};
 }
 function applyGlyph(value) {
  const registered = hasInk(character);
@@ -348,6 +377,7 @@ for (const key of ['guides','pressure','width','eraserWidth']) {
 }
 for (const id of ['pen', 'pencil', 'eraser']) $(id).onclick = () => {
  tool = id;
+ if(id==='pencil')H.prepareGraphite();
  for (const candidate of ['pen', 'pencil', 'eraser']) $(candidate).setAttribute('aria-pressed', candidate === id);
 };
 let graphite;
@@ -381,7 +411,8 @@ function pencilFill() {
  }
  return graphite || '#3b3937';
 }
-function drawPart(stroke, point, previous, target = ctx) {
+function drawPart(stroke, point, previous, target = ctx, pencilPath) {
+ if (pencilPath) { H.paintGraphite(target,stroke.width,point,previous,pencilPath); return; }
  target.globalCompositeOperation = stroke.tool === 'eraser' ? 'destination-out' : 'source-over';
  target.fillStyle = stroke.tool === 'pencil' ? pencilFill() : '#272137';
  const corners = previous && H.bridge(previous, point, stroke.width);
@@ -410,7 +441,7 @@ function showFullGlyph(current) {
    return false;
   });
  }
- paper.classList.toggle('full-glyph', overflows);
+ paper.classList.toggle('full-glyph', overflows || hasImage(current));
  $('legacy-view').hidden = !overflows;
 }
 function paintInk(target,current,image) {
@@ -418,9 +449,10 @@ function paintInk(target,current,image) {
  if (image) target.drawImage(image,0,0,H.SIZE,H.SIZE);
  for (const line of current.strokes) H.withDrawingClip(target,line.bounded,() => {
   let previous;
+  const pencilPath=line.graphite ? H.graphitePath() : null;
   for (let i = 0; i < H.pointCount(line.points); i++) {
    const point = H.pointAt(line.points,i);
-   drawPart(line,point,previous,target);
+   drawPart(line,point,previous,target,pencilPath);
    previous = point;
   }
  });
@@ -488,7 +520,7 @@ function paintGlyph(current) {
   adjustInk = H.adjustedImage(adjustLayer,adjustWeight/2,adjustLayer.width);
   adjustBounds = inkBounds(adjustInk);
  }
- const fit = paintAdjusted(ctx,adjustInk,adjustBounds,current.metrics);
+ const fit = paintAdjusted(ctx,adjustInk,hasImage(current) ? null : adjustBounds,current.metrics);
  $('drawing-hint').textContent = fit < 1 ? '字形全体が見えるよう縮小表示しています。' : '選択中の文字に調整を表示しています。';
 }
 const thumbnails = new Map(), thumbnailJobs = new Map();
@@ -498,13 +530,13 @@ function queueThumbnail(button,current) {
  const cached = thumbnails.get(button.dataset.char);
  if (cached?.glyph === current) { button.prepend(cached.surface); return; }
  thumbnailJobs.set(button,{current,char:button.dataset.char});
- if (!drawingThumbnails) {
+ if (!drawingThumbnails && !stroke) {
   drawingThumbnails = true;
   setTimeout(drawThumbnails,0);
  }
 }
 async function drawThumbnails() {
- while (thumbnailJobs.size) {
+ while (thumbnailJobs.size && !stroke) {
   const [button,{current,char}] = thumbnailJobs.entries().next().value;
   thumbnailJobs.delete(button);
   if (!button.isConnected || current !== project.glyphs[char]) continue;
@@ -512,6 +544,7 @@ async function drawThumbnails() {
   try {
    const file = current.image ?? (current.imageKey ? await imageFromStorage(current.imageKey) : null);
    if (file) decoded = await H.glyphImage(file);
+   if (stroke) { thumbnailJobs.set(button,{current,char}); break; }
    if (!button.isConnected || current !== project.glyphs[char]) continue;
    const size = 64, surface = makeSurface(size), source = makeSurface(size*2);
    image = decoded && H.adjustedImage(decoded,current.imageStroke || 0,source.width);
@@ -519,7 +552,7 @@ async function drawThumbnails() {
    const ink = H.adjustedImage(source,current.metrics.weight/2,source.width);
    const target = surface.getContext('2d');
    target.setTransform(size/H.SIZE,0,0,size/H.SIZE,0,0);
-   paintAdjusted(target,ink,inkBounds(ink),current.metrics);
+   paintAdjusted(target,ink,hasImage(current) ? null : inkBounds(ink),current.metrics);
    surface.className = 'glyph-thumb'; surface.setAttribute('aria-hidden','true');
    button.querySelector('canvas')?.remove();
    button.prepend(surface);
@@ -567,6 +600,7 @@ function repaint() {
 }
 const pointCounts = new WeakMap();
 function glyphPointCount(glyph) {
+ if (!glyph) return 0;
  if (!pointCounts.has(glyph)) pointCounts.set(glyph, glyph.strokes.reduce((sum, stroke) => sum + H.pointCount(stroke.points), 0));
  return pointCounts.get(glyph);
 }
@@ -585,11 +619,12 @@ function appendPoint(point) {
  if (!stroke.points) {
   if (stroke.segments.length >= stroke.segmentLimit) return;
   stroke.points = [];
+  stroke.pencilPath = stroke.graphite ? H.graphitePath() : null;
   stroke.segments.push(stroke.points);
  }
  stroke.points.push(point);
  stroke.remaining--;
- H.withDrawingClip(ctx, true, () => drawPart(stroke, point, previous));
+ drawPart(stroke,point,previous,ctx,stroke.pencilPath);
 }
 function addPoint(event) {
  const position = drawingPoint(event, stroke.rect);
@@ -619,32 +654,51 @@ canvas.addEventListener('pointerdown', event => {
  event.preventDefault();
  finishMetrics();
  const current = glyph(), used = glyphPointCount(current);
- const total = Object.values(project.glyphs).reduce((count, glyph) => count + glyphPointCount(glyph), 0);
- const remaining = Math.min(H.MAX_STROKE_POINTS, H.MAX_GLYPH_POINTS - used, H.MAX_POINTS - total);
+ const remaining = Math.min(H.MAX_STROKE_POINTS,H.MAX_GLYPH_POINTS-used,H.MAX_POINTS-projectPointCount);
  const segmentLimit = 2000 - current.strokes.length;
  if (remaining <= 0 || segmentLimit <= 0) {
   status('制作データの線の上限に達しました。JSONで控えを保存し、一部の字形を整理してください。', true); return;
  }
+ clearTimeout(saveTimer);
+ clearTimeout(strokeIdleTimer);
+ pausePreview();
  stroke = {
-  id: event.pointerId, rect, points:null, segments:[], lastPressure:100,
+  id:event.pointerId, rect, points:null, segments:[], lastPressure:100, graphite:tool==='pencil',
   tool, width: project.settings[tool === 'eraser' ? 'eraserWidth' : 'width'], pressure: project.settings.pressure,
   remaining, segmentLimit
  };
- canvas.setPointerCapture(event.pointerId); addPoint(event);
+ canvas.setPointerCapture(event.pointerId); H.withDrawingClip(ctx,true,()=>addPoint(event));
 });
 canvas.addEventListener('pointermove', event => {
  if (stroke?.id !== event.pointerId) return;
  const events = event.getCoalescedEvents?.() || [];
- for (const point of events.length ? events : [event]) addPoint(point);
+ H.withDrawingClip(ctx,true,()=>{for(const point of events.length ? events : [event])addPoint(point);});
 });
+let strokeIdleTimer;
+let libraryRegistrationChanged=false;
+const pendingTiles=new Set();
+function settleDrawing() {
+ clearTimeout(strokeIdleTimer);
+ strokeIdleTimer=setTimeout(()=>{
+  if(stroke)return;
+  if(libraryRegistrationChanged)displayLibrary();
+  else for(const tile of $('grid').children) {
+   if(pendingTiles.has(tile.dataset.char))queueThumbnail(tile,project.glyphs[tile.dataset.char]);
+  }
+  pendingTiles.clear();libraryRegistrationChanged=false;
+  if(thumbnailJobs.size&&!drawingThumbnails) {drawingThumbnails=true;setTimeout(drawThumbnails,0);}
+  schedulePreview();
+  flush();
+ },360);
+}
 function finishStroke() {
  if (!stroke) return;
- const {id, tool, width, segments} = stroke;
+ const {id, tool, width, segments, graphite} = stroke;
  stroke = null;
  if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
- if (!segments.length) return;
+ if (!segments.length) {settleDrawing();return;}
  const current = glyph();
- const added = segments.map(points => ({tool, width, points:H.packPoints(points), bounded:true}));
+ const added = segments.map(points => ({tool, width, points:H.packPoints(points), bounded:true,...(graphite ? {graphite:true} : {})}));
  const next = {...current, strokes:[...current.strokes, ...added]};
  if (tool === 'eraser') {
   // A fully erased glyph is unregistered. Undo still holds its former strokes.
@@ -653,11 +707,17 @@ function finishStroke() {
   for (let i = 3; i < pixels.length; i += 4) if (pixels[i]) { ink = true; break; }
   if (!ink) { next.strokes = []; delete next.image; delete next.imageKey; delete next.imageBytes; delete next.imageStroke; delete next.imageBaseWidth; }
  }
- commitGlyph(next); flush();
+ remember(undo,character,current);redo.delete(character);
+ replaceGlyph(next);
+ libraryRegistrationChanged ||= containsInk(current)!==containsInk(next);
+ pendingTiles.add(character);
+ refreshEditor(false);
+ dirty=true; status('保存待ち');
+ settleDrawing();
 }
 canvas.addEventListener('pointerup', event => {
  if (stroke?.id !== event.pointerId) return;
- addPoint(event); finishStroke();
+ H.withDrawingClip(ctx,true,()=>addPoint(event)); finishStroke();
 });
 for (const type of ['pointercancel', 'lostpointercapture']) canvas.addEventListener(type, event => {
  if (stroke?.id === event.pointerId) finishStroke();
@@ -665,7 +725,7 @@ for (const type of ['pointercancel', 'lostpointercapture']) canvas.addEventListe
 
 function fontBuild(snapshot, selected, cancelSignal, onProgress) {
  const needsImage = selected.some(char => snapshot.glyphs[char]?.image || snapshot.glyphs[char]?.imageKey);
- const needsRaster = needsImage || selected.some(char => snapshot.glyphs[char]?.metrics.weight);
+ const needsRaster = needsImage || selected.some(char => snapshot.glyphs[char]?.metrics.weight || snapshot.glyphs[char]?.strokes.some(line=>line.graphite));
  if (location.protocol === 'file:' || !('Worker' in window) ||
      (needsRaster && !('OffscreenCanvas' in window)) || (needsImage && !('createImageBitmap' in window))) {
   return H.buildFont(snapshot, selected, async index => {
@@ -677,7 +737,7 @@ function fontBuild(snapshot, selected, cancelSignal, onProgress) {
   },imageFromStorage);
  }
  return new Promise((resolve, reject) => {
-  const worker = new Worker('font-worker.js?v=9');
+  const worker = new Worker('font-worker.js?v=10');
   const stop = () => { worker.terminate(); cancelSignal?.removeEventListener('abort', abort); };
   const abort = () => { stop(); reject(new DOMException('Aborted', 'AbortError')); };
   if (cancelSignal?.aborted) { abort(); return; }
@@ -709,7 +769,13 @@ function clearFont() {
  if (currentFont) document.fonts.delete(currentFont);
  currentFont = null; output.style.fontFamily = ''; placement.style.fontFamily = '';
 }
+function pausePreview() {
+ clearTimeout(previewTimer);
+ previewBuild?.abort();
+ previewVersion++;
+}
 function schedulePreview() {
+ if (stroke) return;
  output.textContent = $('sample').value;
  placement.textContent = '—';
  if (external) return;
@@ -717,6 +783,7 @@ function schedulePreview() {
  previewBuild?.abort();
  const version = ++previewVersion;
  previewTimer = setTimeout(async () => {
+  if(stroke)return;
   const sampleChars = [...$('sample').value].filter(hasInk);
   const active = hasInk(character) ? character : '';
   const selected = [...new Set([...sampleChars, ...active])];
@@ -786,7 +853,7 @@ const filename = extension => project.name.replace(/[\\/:*?"<>|]/g, '_') + exten
 $('export').onclick = async () => {
  if (!ready || importing) return;
  finishStroke(); finishMetrics(); updateName();
- const snapshot = project, file = filename('.ttf');
+ const snapshot = projectSnapshot(), file = filename('.ttf');
  $('export').disabled = true;
  try {
   previewStatus('TTFを作成中…');
@@ -924,7 +991,7 @@ $('backup-next-part').onclick = $('import-backup-next-part').onclick = async () 
 async function backup(compress = false) {
  if (!ready || backingUp) return;
  finishStroke(); finishMetrics(); updateName();
- const snapshot = project, name = filename('');
+ const snapshot = projectSnapshot(), name = filename('');
  backingUp = true;
  splitBackup = null; updateSplitBackup();
  try {
@@ -1005,7 +1072,8 @@ async function restore(replace) {
    const retained = new Set(Object.values(next.glyphs).map(glyph => glyph.imageKey));
    await pendingImages?.discardUnused(retained).catch(() => {});
   }
-  project = next; dirty = false;
+  project = next; dirty = false; pendingGlyphs.clear(); needsFullSave=false; indexProject();
+  if(hasImage(glyph()))setAdjusting(true);
   undo.clear(); redo.clear(); metricStart = null;
   pendingImages = null; incoming = null; $('import-dialog').close();
   showSettings(); displayLibrary(); refreshEditor(); schedulePreview(); status('端末に保存済み');
@@ -1024,7 +1092,8 @@ $('replace').onclick = () => restore(true);
   const record = await readStorage();
   if (record) {
    project = H.validate(record.project, true);
-   if (record.separateGlyphs) savedGlyphs = project.glyphs;
+   if (record.separateGlyphs) savedGlyphs = {...project.glyphs};
+   else needsFullSave=true;
    storedRevision = record.revision;
   }
   status(record ? '端末に保存済み' : '端末内に自動保存');
@@ -1033,6 +1102,8 @@ $('replace').onclick = () => restore(true);
   status('保存データを開けません。編集中の内容はJSONで退避できます。', true);
  }
  ready = true;
+ indexProject();
+ if(hasImage(glyph()))setAdjusting(true);
  $('import-file').disabled = false;
  showSettings(); displayLibrary(); refreshEditor(); schedulePreview();
 })();
