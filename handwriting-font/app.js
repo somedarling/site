@@ -67,7 +67,7 @@ function setAdjusting(value) {
  paper.classList.toggle('adjusting', value);
  $('draw-mode').setAttribute('aria-pressed', String(!value));
  $('adjust-mode').setAttribute('aria-pressed', String(value));
- $('drawing-hint').textContent = value ? '選択中の文字に調整を表示しています。' : '正方形の内側に描けます。';
+ $('drawing-hint').textContent = value ? '描くときと同じ倍率で調整を表示します。枠の外に移動した部分は表示範囲から外れます。' : '正方形の内側に描けます。';
 }
 for (const key of metricOrder) {
  const [min,max,step] = H.metricLimits[key];
@@ -220,9 +220,8 @@ function displayLibrary() {
  const query = $('search').value.trim();
  const match = /^U\+([0-9a-f]{1,6})$/i.exec(query);
  const known = category === 'custom' ? [...new Set([...project.extra, ...Object.keys(project.glyphs).filter(char => !preset.has(char))])] : sets[category];
- const scope = query && ['hira','kata','latin','mark'].includes(category)
-  ? [...new Set([...preset,...project.extra,...Object.keys(project.glyphs)])] : known;
- const list = scope.filter(char => (!query || (match ? char.codePointAt(0) === parseInt(match[1], 16) : query.includes(char))) &&
+ const scope = query ? new Set([...preset,...project.extra,...Object.keys(project.glyphs)]) : known;
+ const list = Array.from(scope).filter(char => (!query || (match ? char.codePointAt(0) === parseInt(match[1], 16) : query.includes(char))) &&
      (!$('registered').checked || hasInk(char)));
  const pages = Math.max(1, Math.ceil(list.length / PAGE));
  page = Math.min(page, pages - 1);
@@ -240,7 +239,12 @@ function displayLibrary() {
  });
  grid.replaceChildren(...buttons);
  for (const button of buttons) queueThumbnail(button,project.glyphs[button.dataset.char]);
- if (!buttons.length) grid.textContent = '該当する文字がありません。';
+ if (!buttons.length) {
+  const empty = document.createElement('p');
+  empty.className = 'glyph-grid-empty';
+  empty.textContent = '該当する文字がありません。';
+  grid.append(empty);
+ }
  buttons.find(button => button.dataset.char === focus)?.focus({preventScroll: true});
  $('page').textContent = (page + 1) + ' / ' + pages;
  $('prev').disabled = page === 0; $('next').disabled = page + 1 >= pages;
@@ -485,7 +489,17 @@ function inkBounds(surface) {
  if (right < 0) return null;
  return [left*H.SIZE/width,top*H.SIZE/height,(right+1)*H.SIZE/width,(bottom+1)*H.SIZE/height];
 }
-function paintAdjusted(target,bounds,metrics,draw) {
+function renderAdjusted(target,metrics,draw) {
+ target.save();
+ target.transform(...H.glyphTransform(metrics));
+ target.imageSmoothingQuality = 'high';
+ target.beginPath();
+ target.rect(0,0,H.SIZE,H.SIZE);
+ target.clip();
+ draw(target);
+ target.restore();
+}
+function paintThumbnail(target,bounds,metrics,draw) {
  const [a,b,c,d,e,f] = H.glyphTransform(metrics), pivot = H.SIZE/2;
  let extent = pivot;
  if (bounds) {
@@ -494,45 +508,44 @@ function paintAdjusted(target,bounds,metrics,draw) {
   }
  }
  const fit = pivot / extent;
- target.clearRect(0,0,H.SIZE,H.SIZE);
- target.save();
  target.translate(pivot,pivot);
  target.scale(fit,fit);
  target.translate(-pivot,-pivot);
- target.transform(a,b,c,d,e,f);
- target.imageSmoothingQuality = 'high';
- target.beginPath();
- target.rect(0,0,H.SIZE,H.SIZE);
- target.clip();
- draw(target);
- target.restore();
- return fit;
+ renderAdjusted(target,metrics,draw);
 }
-let adjustLayer, adjustInk, adjustImage, adjustWeight, adjustStrokes, adjustBounds;
-// Cache the contour for fitting and weight changes. Ordinary scaling and
-// rotation draw from the original strokes/image at the display resolution.
-function paintGlyph(current) {
- if (!adjusting) {
-  const imported = hasImage(current);
-  let hasLegacyMargin = false;
-  if (!imported && current.strokes.some(line => !line.bounded && line.tool !== 'eraser')) {
-   // The offscreen glyph uses the original em square. Keep older marks that
-   // extend beyond the standard writing frame available for editing.
+let adjustLayer, adjustInk, adjustImage, adjustWeight, adjustStrokes;
+let legacyStrokes, hasLegacyMargin;
+function writingInset(current) {
+ if (hasImage(current)) return 0;
+ if (legacyStrokes !== current.strokes) {
+  legacyStrokes = current.strokes;
+  hasLegacyMargin = false;
+  if (current.strokes.some(line => !line.bounded && line.tool !== 'eraser')) {
+   // Keep earlier strokes that extend past the standard writing frame visible.
    legacySurface ??= makeSurface(canvas.width);
-   paintSurface(legacySurface, current, null);
+   paintSurface(legacySurface,current,null);
    hasLegacyMargin = hasOuterInk(legacySurface);
   }
-  setEditorFrame(imported || hasLegacyMargin ? 0 : H.DRAWING_INSET);
-  if (hasLegacyMargin && canvas.width === legacySurface.width) {
+ }
+ return hasLegacyMargin ? 0 : H.DRAWING_INSET;
+}
+function paintGlyph(current) {
+ const inset = writingInset(current);
+ setEditorFrame(inset);
+ $('legacy-view').hidden = adjusting || inset !== 0;
+ if (!adjusting) {
+  if (!hasImage(current) && hasLegacyMargin && canvas.width === legacySurface.width) {
    ctx.clearRect(0,0,H.SIZE,H.SIZE);
    ctx.drawImage(legacySurface,0,0,H.SIZE,H.SIZE);
   } else paintInk(ctx,current,canvasImage);
-  $('legacy-view').hidden = !(imported || hasLegacyMargin);
   return;
  }
- setEditorFrame(0);
- $('legacy-view').hidden = true;
- const sourceSize = current.metrics.weight ? Math.min(1536, Math.max(1024, canvas.width * 2)) : 768;
+ ctx.clearRect(0,0,H.SIZE,H.SIZE);
+ if (!current.metrics.weight) {
+  renderAdjusted(ctx,current.metrics,target => renderInk(target,current,canvasImage));
+  return;
+ }
+ const sourceSize = Math.min(1536, Math.max(1024, canvas.width * 2));
  if (!adjustLayer || adjustLayer.width !== sourceSize) {
   if (adjustLayer) adjustLayer.width = 1;
   adjustLayer = makeSurface(sourceSize); adjustStrokes = undefined;
@@ -545,13 +558,8 @@ function paintGlyph(current) {
   if (adjustInk && adjustInk !== adjustLayer) adjustInk.width = 1;
   adjustWeight = current.metrics.weight;
   adjustInk = H.adjustedImage(adjustLayer,adjustWeight/2,adjustLayer.width);
-  adjustBounds = inkBounds(adjustInk);
  }
- const fit = paintAdjusted(ctx,hasImage(current) ? null : adjustBounds,current.metrics, target => {
-  if (current.metrics.weight) target.drawImage(adjustInk,0,0,H.SIZE,H.SIZE);
-  else renderInk(target,current,canvasImage);
- });
- $('drawing-hint').textContent = fit < 1 ? '字形全体が見えるよう縮小表示しています。' : '選択中の文字に調整を表示しています。';
+ renderAdjusted(ctx,current.metrics,target => target.drawImage(adjustInk,0,0,H.SIZE,H.SIZE));
 }
 const thumbnails = new Map(), thumbnailJobs = new Map();
 let drawingThumbnails = false;
@@ -582,7 +590,7 @@ async function drawThumbnails() {
    const ink = H.adjustedImage(source,current.metrics.weight/2,source.width);
    const target = surface.getContext('2d');
    target.setTransform(size/H.SIZE,0,0,size/H.SIZE,0,0);
-   paintAdjusted(target,hasImage(current) ? null : inkBounds(ink),current.metrics, context => {
+   paintThumbnail(target,hasImage(current) ? null : inkBounds(ink),current.metrics, context => {
     if (current.metrics.weight) context.drawImage(ink,0,0,H.SIZE,H.SIZE);
     else renderInk(context,current,image);
    });

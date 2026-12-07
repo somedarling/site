@@ -31,6 +31,7 @@ progress{width:100%;height:.53rem;display:block;accent-color:var(--accent)}
 .check{display:flex;align-items:center;gap:.48rem;min-height:44px}
 .check input{width:1.1rem;height:1.1rem;accent-color:var(--accent)}
 .glyph-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:5px;margin:.5rem 0}
+.glyph-grid-empty{grid-column:1/-1;margin:0;color:var(--muted)}
 .glyph-grid button{position:relative;font-size:1.15rem;padding:.25rem}
 .glyph-grid .done::after{content:"";background:#2d7b64;width:5px;height:5px;border-radius:50%;position:absolute;right:5px;top:5px}
 .paging{justify-content:space-between;margin:.65rem 0 1rem}
