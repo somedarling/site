@@ -56,7 +56,7 @@ function indexProject() {
 let adjusting = false;
 const metricDefaults = H.standardMetrics();
 const percentMetrics = new Set(['scale','stretchX','stretchY']);
-const metricOrder = ['scale','weight','rotate','x','y','advance','stretchX','stretchY'];
+const metricOrder = ['x','y','scale','weight','rotate','advance','stretchX','stretchY'];
 const metricLabels = {scale:'大きさ',stretchX:'横幅',stretchY:'高さ',weight:'線の太さ（増減）',
  rotate:'角度',x:'左右位置',y:'上下位置',advance:'送り幅'};
 const metricOutput = (key,value) => percentMetrics.has(key) ? value + '%' :
@@ -385,7 +385,7 @@ for (const key of ['guides','pressure','stabilize','width','eraserWidth']) {
 }
 for (const id of ['pen', 'pencil', 'eraser']) $(id).onclick = () => {
  tool = id;
- if(id==='pencil')H.prepareGraphite(2);
+ if(id==='pencil')H.prepareGraphite(3);
  for (const candidate of ['pen', 'pencil', 'eraser']) $(candidate).setAttribute('aria-pressed', candidate === id);
 };
 let graphite;
@@ -665,7 +665,7 @@ function appendPoint(point) {
  if (!stroke.points) {
   if (stroke.segments.length >= stroke.segmentLimit) return;
   stroke.points = [];
-  stroke.pencilPath = stroke.graphite ? H.graphitePath(2) : null;
+  stroke.pencilPath = stroke.graphite ? H.graphitePath(3) : null;
   stroke.segments.push(stroke.points);
  }
  stroke.points.push(point);
@@ -757,7 +757,7 @@ function finishStroke() {
  if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
  if (!segments.length) {settleDrawing();return;}
  const current = glyph();
- const added = segments.map(points => ({tool, width, points:H.packPoints(points), ...(inset ? {bounded:true} : {}), ...(graphite ? {graphite:true,graphiteStyle:2} : {})}));
+ const added = segments.map(points => ({tool, width, points:H.packPoints(points), ...(inset ? {bounded:true} : {}), ...(graphite ? {graphite:true,graphiteStyle:3} : {})}));
  const next = {...current, strokes:[...current.strokes, ...added]};
  if (tool === 'eraser') {
   // A fully erased glyph is unregistered. Undo still holds its former strokes.
@@ -797,7 +797,7 @@ function fontBuild(snapshot, selected, cancelSignal, onProgress) {
   },imageFromStorage);
  }
  return new Promise((resolve, reject) => {
-  const worker = new Worker('font-worker.js?v=13');
+  const worker = new Worker('font-worker.js?v=14');
   const stop = () => { worker.terminate(); cancelSignal?.removeEventListener('abort', abort); };
   const abort = () => { stop(); reject(new DOMException('Aborted', 'AbortError')); };
   if (cancelSignal?.aborted) { abort(); return; }
