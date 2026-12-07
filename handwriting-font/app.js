@@ -385,7 +385,7 @@ for (const key of ['guides','pressure','stabilize','width','eraserWidth']) {
 }
 for (const id of ['pen', 'pencil', 'eraser']) $(id).onclick = () => {
  tool = id;
- if(id==='pencil')H.prepareGraphite(3);
+ if(id==='pencil')H.prepareGraphite(4);
  for (const candidate of ['pen', 'pencil', 'eraser']) $(candidate).setAttribute('aria-pressed', candidate === id);
 };
 let graphite;
@@ -665,7 +665,7 @@ function appendPoint(point) {
  if (!stroke.points) {
   if (stroke.segments.length >= stroke.segmentLimit) return;
   stroke.points = [];
-  stroke.pencilPath = stroke.graphite ? H.graphitePath(3) : null;
+  stroke.pencilPath = stroke.graphite ? H.graphitePath(4) : null;
   stroke.segments.push(stroke.points);
  }
  stroke.points.push(point);
@@ -757,7 +757,7 @@ function finishStroke() {
  if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
  if (!segments.length) {settleDrawing();return;}
  const current = glyph();
- const added = segments.map(points => ({tool, width, points:H.packPoints(points), ...(inset ? {bounded:true} : {}), ...(graphite ? {graphite:true,graphiteStyle:3} : {})}));
+ const added = segments.map(points => ({tool, width, points:H.packPoints(points), ...(inset ? {bounded:true} : {}), ...(graphite ? {graphite:true,graphiteStyle:4} : {})}));
  const next = {...current, strokes:[...current.strokes, ...added]};
  if (tool === 'eraser') {
   // A fully erased glyph is unregistered. Undo still holds its former strokes.
@@ -797,7 +797,7 @@ function fontBuild(snapshot, selected, cancelSignal, onProgress) {
   },imageFromStorage);
  }
  return new Promise((resolve, reject) => {
-  const worker = new Worker('font-worker.js?v=14');
+  const worker = new Worker('font-worker.js?v=15');
   const stop = () => { worker.terminate(); cancelSignal?.removeEventListener('abort', abort); };
   const abort = () => { stop(); reject(new DOMException('Aborted', 'AbortError')); };
   if (cancelSignal?.aborted) { abort(); return; }

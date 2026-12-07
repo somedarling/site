@@ -1,4 +1,4 @@
-importScripts('engine.bundle.js?v=14');
+importScripts('engine.bundle.js?v=15');
 self.onmessage = async ({data: {project, selected}}) => {
  let db;
  try {
