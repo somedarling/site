@@ -6,9 +6,9 @@
 <meta name="color-scheme" content="light">
 <title>文字工房 — 手書きフォント制作</title>
 <link rel="stylesheet" href="style.css?v=12">
-<script defer src="engine.bundle.js?v=12"></script>
+<script defer src="engine.bundle.js?v=13"></script>
 <script defer src="character-sets.js?v=6"></script>
-<script defer src="app.js?v=12"></script>
+<script defer src="app.js?v=13"></script>
 </head>
 <body>
 <noscript><p>この画面では文字工房を実行できません。Safariなどのブラウザで公開ページを開いてください。 <a href="https://somedarling.github.io/site/handwriting-font/">文字工房の公開ページ</a></p></noscript>
@@ -46,7 +46,8 @@
     <label class="slider">ペン・鉛筆の太さ <output id="width-value"></output><input type="range" id="width" min="6" max="100" step="1"></label>
     <label class="slider">消しゴムの太さ <output id="eraserWidth-value"></output><input type="range" id="eraserWidth" min="6" max="100" step="1"></label>
     <label class="check"><input id="pressure" type="checkbox"> 筆圧を使う</label>
-    <label class="check"><input id="stabilize" type="checkbox"> 手ぶれ補正</label>
+    <label class="check"><input id="stabilize" type="checkbox" aria-describedby="stabilize-help"> 手ぶれ補正</label>
+    <span id="stabilize-help" hidden>筆圧をオフにしても手ぶれ補正を使えます。</span>
     <label class="check"><input id="guides" type="checkbox"> 見本文字と中心線を表示</label>
     <details open id="glyph-adjustments"><summary>字形の調整</summary>
     <p class="help">選択中の1文字を調整します。筆跡や画像を編集するときは「描く」に戻れます。</p>
