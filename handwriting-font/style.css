@@ -69,3 +69,5 @@ dialog p{margin:.7rem 0;line-height:1.6}dialog::backdrop{background:#29203f80}
 .file-choice input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;padding:0;cursor:pointer}
 .file-choice:focus-within{outline:2px solid var(--accent);outline-offset:2px}
 .file-choice input:disabled + span{opacity:.55}
+
+#advance-help{font-size:.8rem;color:var(--muted, #675d75);margin:.15rem 0 .65rem}
