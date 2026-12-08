@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="style.css?v=14">
 <script defer src="engine.bundle.js?v=15"></script>
 <script defer src="character-sets.js?v=6"></script>
-<script defer src="app.js?v=18"></script>
+<script defer src="app.js?v=19"></script>
 </head>
 <body>
 <noscript><p>この画面では文字工房を実行できません。Safariなどのブラウザで公開ページを開いてください。 <a href="https://somedarling.github.io/site/handwriting-font/">文字工房の公開ページ</a></p></noscript>
@@ -25,8 +25,9 @@
  <aside class="card library" aria-labelledby="library-title">
   <div class="heading"><h2 id="library-title">文字一覧</h2><span id="progress"></span></div>
   <progress id="progress-bar" max="1" value="0" aria-label="作成済み文字の割合"></progress>
-  <div class="filters"><label>分類<select id="category" aria-label="文字の分類"></select></label><label>検索（全分類）<input id="search" placeholder="例　あ、漢、U+3042" type="search"></label></div>
-  <label class="check"><input id="registered" type="checkbox"> 登録済みだけ表示</label>
+  <div class="filters"><label>分類<select id="category" aria-label="文字の分類"></select></label><label>検索（全分類）<input id="search" placeholder="例　あ、漢、U+3042" type="search"></label>
+   <label>登録状況<select id="registration-filter"><option value="all">すべて</option><option value="registered">登録済みのみ</option><option value="unregistered">未登録のみ</option></select></label>
+  </div>
   <div class="glyph-grid" id="grid" aria-label="文字を選択"></div>
   <div class="paging"><button id="prev">前の一覧</button><span id="page"></span><button id="next">次の一覧</button></div>
   <form id="add-form"><label for="new-char">一覧に文字を追加</label><div class="add-row"><input id="new-char" placeholder="例　珈琲" maxlength="80"><button>追加</button></div></form>
