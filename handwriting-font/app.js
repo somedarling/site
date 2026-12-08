@@ -280,8 +280,8 @@ function selectGlyph(char) {
 }
 function refreshEditor(repaintInk = true) {
  const current = glyph();
- $('current').textContent = character + '  U+' + character.codePointAt(0).toString(16).toUpperCase();
- $('ghost').textContent = character;
+ if ($('current').textContent !== character) $('current').textContent = character;
+ $('current-code').textContent = 'U+' + character.codePointAt(0).toString(16).toUpperCase();
  for (const [key, value] of Object.entries(current.metrics)) {
   const control = $('metric-' + key);
   control.value = value; control.previousElementSibling.value = metricOutput(key,value);

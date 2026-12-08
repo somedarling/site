@@ -16,6 +16,8 @@ main{width:min(100%,1280px);margin:auto;padding:1rem}
 .workspace{display:grid;gap:1rem;min-width:0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:17px;padding:1rem;box-shadow:0 3px 12px #32254d09;min-width:0}
 .heading{justify-content:space-between;margin-bottom:.65rem}
+.drawing-heading{justify-content:flex-start}
+.glyph-code{margin-inline-start:auto;font-size:.8rem;color:var(--muted)}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;min-height:44px;border-radius:9px;border:1px solid var(--line);background:#faf8fe;padding:.45rem .68rem;display:inline-flex;align-items:center;justify-content:center;font-size:.88rem;font-weight:650}
 button:disabled{cursor:default;opacity:.48}
@@ -37,6 +39,7 @@ progress{width:100%;height:.53rem;display:block;accent-color:var(--accent)}
 .paging{justify-content:space-between;margin:.65rem 0 1rem}
 .add-row{flex-wrap:nowrap}.add-row input{min-width:0;width:100%}
 .chip{border-radius:999px;padding:.25rem .65rem;font-size:.88rem}
+.reference-glyph{display:inline-grid;place-items:center;min-inline-size:2.8rem;min-block-size:2.8rem;padding:.2rem .45rem;border-radius:9px;font:2rem/1.1 serif}
 .tools{margin-bottom:.8rem}.tools form{margin:0}
 .drawing-layout{display:grid;grid-template-columns:minmax(0, 1fr) minmax(155px, 205px);gap:1rem;align-items:start}
 .paper{width:min(100%,340px);width:min(100%,clamp(180px,52svh,340px));aspect-ratio:1;margin-inline:auto;border:1px dashed #9685b7;position:relative;background:#fffdfa;isolation:isolate}
@@ -45,8 +48,7 @@ progress{width:100%;height:.53rem;display:block;accent-color:var(--accent)}
 .paper.adjusting #ink{cursor:default}
 .glyph-thumb{display:block;width:100%;height:30px;object-fit:contain}
 .glyph-grid button:has(.glyph-thumb){font-size:.72rem}
-.guides{pointer-events:none;overflow:hidden;container-type:inline-size}
-.guides span{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:64cqw;color:#6c608126;font-family:serif;white-space:nowrap}
+.guides{pointer-events:none;overflow:hidden}
 .guides i{position:absolute;border:0 dashed #9685b76b}
 .guides .center-x{inset:0 50% 0 auto;border-left-width:1px}
 .guides .center-y{inset:50% 0 auto;border-top-width:1px}

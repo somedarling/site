@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>文字工房 — 手書きフォント制作</title>
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 <script defer src="engine.bundle.js?v=15"></script>
 <script defer src="character-sets.js?v=6"></script>
-<script defer src="app.js?v=16"></script>
+<script defer src="app.js?v=18"></script>
 </head>
 <body>
 <noscript><p>この画面では文字工房を実行できません。Safariなどのブラウザで公開ページを開いてください。 <a href="https://somedarling.github.io/site/handwriting-font/">文字工房の公開ページ</a></p></noscript>
@@ -33,14 +33,18 @@
  </aside>
  <div class="workspace">
   <section class="card drawing" aria-labelledby="drawing-title">
-   <div class="heading"><h2 id="drawing-title">字形を描く</h2><span class="chip" id="current"></span></div>
+   <div class="heading drawing-heading">
+    <h2 id="drawing-title">字形を描く</h2>
+    <span class="chip reference-glyph" id="current" aria-live="polite"></span>
+    <span class="glyph-code" id="current-code"></span>
+   </div>
    <div class="tools">
     <div class="tool-group" aria-label="描画ツール"><button id="pen" type="button" aria-pressed="true">ペン</button><button id="pencil" type="button" aria-pressed="false">鉛筆</button><button id="eraser" type="button" aria-pressed="false">消しゴム</button></div>
     <div class="tool-group" aria-label="編集モード"><button type="button" id="draw-mode" aria-pressed="true">描く</button><button type="button" id="adjust-mode" aria-pressed="false">字形を調整</button></div>
     <button id="undo" type="button">取り消す</button><button id="redo" type="button">やり直す</button>
    </div>
    <div class="drawing-layout"><div>
-    <div class="paper"><div class="guides" id="guide-layer" aria-hidden="true"><span id="ghost"></span><i class="center-x"></i><i class="center-y"></i></div><canvas id="ink" width="768" height="768" aria-label="文字を直接描くキャンバス"></canvas></div>
+    <div class="paper"><div class="guides" id="guide-layer" aria-hidden="true"><i class="center-x"></i><i class="center-y"></i></div><canvas id="ink" width="768" height="768" aria-label="文字を直接描くキャンバス"></canvas></div>
     <p class="help" id="drawing-hint">正方形の内側に描けます。</p><p class="help" id="legacy-view" hidden>元の余白と位置を保つため、字形全体を表示しています。この枠の端まで描けます。</p>
    </div><div class="options">
     <label class="slider">ペン・鉛筆の太さ <output id="width-value"></output><input type="range" id="width" min="6" max="100" step="1"></label>
@@ -48,7 +52,7 @@
     <label class="check"><input id="pressure" type="checkbox"> 筆圧を使う</label>
     <label class="check"><input id="stabilize" type="checkbox" aria-describedby="stabilize-help"> 手ぶれ補正</label>
     <span id="stabilize-help" hidden>筆圧をオフにしても手ぶれ補正を使えます。</span>
-    <label class="check"><input id="guides" type="checkbox"> 見本文字と中心線を表示</label>
+    <label class="check"><input id="guides" type="checkbox"> 中心線を表示</label>
     <details open id="glyph-adjustments"><summary>字形の調整</summary>
     <p class="help">選択中の1文字を調整します。筆跡や画像を編集するときは「描く」に戻れます。</p>
     <div id="metrics"></div>
