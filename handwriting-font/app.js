@@ -390,9 +390,9 @@ for (const key of ['guides','pressure','stabilize','width','eraserWidth']) {
 }
 for (const id of ['pen', 'pencil', 'eraser']) $(id).onclick = () => {
  tool = id;
- if(id==='pencil')H.prepareGraphite(4);
  for (const candidate of ['pen', 'pencil', 'eraser']) $(candidate).setAttribute('aria-pressed', candidate === id);
 };
+const flakeStyle = 6;
 let graphite;
 function pencilFill() {
  if (graphite === undefined) {
@@ -674,7 +674,7 @@ function appendPoint(point) {
  if (!stroke.points) {
   if (stroke.segments.length >= stroke.segmentLimit) return;
   stroke.points = [];
-  stroke.pencilPath = stroke.graphite ? H.graphitePath(4) : null;
+  stroke.pencilPath = stroke.graphite ? H.graphitePath(flakeStyle) : null;
   stroke.segments.push(stroke.points);
  }
  stroke.points.push(point);
@@ -689,17 +689,11 @@ function addPoint(event, final = false) {
  stroke.lastPressure = pressure;
  const [x, y] = position;
  if (inDrawingFrame(position, stroke)) {
-  let px = x, py = y;
-  const last = stroke.filtered;
-  if (stroke.stabilize && last && !final) {
-   const dt = clamp(event.timeStamp - last.time, 0, 48);
-   const distance = Math.hypot(x - last.x, y - last.y);
-   const follow = clamp(Math.max(.24, 1 - Math.exp(-dt / 27), distance / 50), .24, .9);
-   px = last.x + (x - last.x) * follow;
-   py = last.y + (y - last.y) * follow;
+  if (stroke.stabilize) {
+   stroke.filtered = H.stabilizePoint(stroke.filtered,x,y,event.timeStamp,final);
   }
-  if (stroke.stabilize) stroke.filtered = {x:px, y:py, time:event.timeStamp};
-  appendPoint([Math.round(px), Math.round(py), pressure]);
+  const point = stroke.filtered || {x,y};
+  appendPoint([Math.round(clamp(point.x,inset,end)), Math.round(clamp(point.y,inset,end)), pressure]);
   return;
  }
  const last = stroke.points?.at(-1);
@@ -766,7 +760,7 @@ function finishStroke() {
  if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
  if (!segments.length) {settleDrawing();return;}
  const current = glyph();
- const added = segments.map(points => ({tool, width, points:H.packPoints(points), ...(inset ? {bounded:true} : {}), ...(graphite ? {graphite:true,graphiteStyle:4} : {})}));
+ const added = segments.map(points => ({tool, width, points:H.packPoints(points), ...(inset ? {bounded:true} : {}), ...(graphite ? {graphite:true,graphiteStyle:flakeStyle} : {})}));
  const next = {...current, strokes:[...current.strokes, ...added]};
  if (tool === 'eraser') {
   // A fully erased glyph is unregistered. Undo still holds its former strokes.
@@ -806,7 +800,7 @@ function fontBuild(snapshot, selected, cancelSignal, onProgress) {
   },imageFromStorage);
  }
  return new Promise((resolve, reject) => {
-  const worker = new Worker('font-worker.js?v=15');
+  const worker = new Worker('font-worker.js?v=20');
   const stop = () => { worker.terminate(); cancelSignal?.removeEventListener('abort', abort); };
   const abort = () => { stop(); reject(new DOMException('Aborted', 'AbortError')); };
   if (cancelSignal?.aborted) { abort(); return; }
