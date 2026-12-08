@@ -218,11 +218,12 @@ const PAGE = 30;
 function displayLibrary() {
  const category = $('category').value;
  const query = $('search').value.trim();
+ const registration = $('registration-filter').value;
  const match = /^U\+([0-9a-f]{1,6})$/i.exec(query);
  const known = category === 'custom' ? [...new Set([...project.extra, ...Object.keys(project.glyphs).filter(char => !preset.has(char))])] : sets[category];
  const scope = query ? new Set([...preset,...project.extra,...Object.keys(project.glyphs)]) : known;
  const list = Array.from(scope).filter(char => (!query || (match ? char.codePointAt(0) === parseInt(match[1], 16) : query.includes(char))) &&
-     (!$('registered').checked || hasInk(char)));
+     (registration === 'all' || hasInk(char) === (registration === 'registered')));
  const pages = Math.max(1, Math.ceil(list.length / PAGE));
  page = Math.min(page, pages - 1);
  const grid = $('grid'), focus = document.activeElement?.dataset.char;
@@ -242,7 +243,7 @@ function displayLibrary() {
  if (!buttons.length) {
   const empty = document.createElement('p');
   empty.className = 'glyph-grid-empty';
-  empty.textContent = '該当する文字がありません。';
+  empty.textContent = !query && registration === 'unregistered' ? 'この分類に未登録の文字はありません。' : '該当する文字がありません。';
   grid.append(empty);
  }
  buttons.find(button => button.dataset.char === focus)?.focus({preventScroll: true});
@@ -255,7 +256,7 @@ function displayLibrary() {
  $('progress-bar').value = subset;
  $('progress-bar').setAttribute('aria-valuetext', categories[category] + ' ' + subset + ' / ' + known.length + '字');
 }
-for (const [id, event] of [['category','change'], ['search','input'], ['registered','change']]) {
+for (const [id, event] of [['category','change'], ['search','input'], ['registration-filter','change']]) {
  $(id).addEventListener(event, () => { page = 0; displayLibrary(); });
 }
 $('prev').onclick = () => { page--; displayLibrary(); };
@@ -268,7 +269,7 @@ $('add-form').onsubmit = event => {
  const extra = [...new Set([...project.extra, ...chars])];
  if (extra.length > 20000) { status('追加できる文字数の上限に達しました。', true); return; }
  project = {...project, extra};
- $('category').value = 'custom'; $('registered').checked = false; $('search').value = ''; $('new-char').value = '';
+ $('category').value = 'custom'; $('registration-filter').value = 'all'; $('search').value = ''; $('new-char').value = '';
  page = Math.floor(extra.indexOf(chars[0]) / PAGE);
  selectGlyph(chars[0]); changed();
 };
