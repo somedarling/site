@@ -47,6 +47,7 @@
    <div class="drawing-layout"><div>
     <div class="paper"><div class="guides" id="guide-layer" aria-hidden="true"><i class="center-x"></i><i class="center-y"></i></div><canvas id="ink" width="768" height="768" aria-label="文字を直接描くキャンバス"></canvas></div>
     <p class="help" id="drawing-hint">正方形の内側に描けます。</p><p class="help" id="legacy-view" hidden>元の余白と位置を保つため、字形全体を表示しています。この枠の端まで描けます。</p>
+    <button class="danger" id="clear" title="編集中の1文字をすべて消す">クリア</button>
    </div><div class="options">
     <label class="slider">描画ツールの太さ <output id="width-value" for="width"></output><input type="range" id="width" min="6" max="100" step="1"></label>
     <label class="slider" id="pencil-density-control" hidden>鉛筆の濃さ <output id="pencilDensity-value" for="pencilDensity"></output><input type="range" id="pencilDensity" min="60" max="180" step="5" value="100"></label>
@@ -60,7 +61,6 @@
     <p class="help" id="advance-help">送り幅は、次の文字を書き始めるまでの横方向の間隔です。小さくすると文章で文字が詰まり、大きくすると間隔が広がります。標準は1024です。</p>
     <div class="placement"><span>書き出し時の字形</span><span id="placement-glyph" aria-hidden="true">—</span></div>
     <button id="reset-metrics">すべて初期値に戻す</button></details>
-    <button class="danger" id="clear" title="編集中の1文字をすべて消す">クリア</button>
     <button id="remove-extra" hidden>追加一覧から外す</button>
    </div></div>
   </section>
