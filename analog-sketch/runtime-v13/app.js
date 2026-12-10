@@ -3,7 +3,7 @@
  const $=id=>document.getElementById(id), S=Sketch, stage=$('stage'), sheet=$('sheet');
  const trial=new URLSearchParams(location.search).get('trial')==='1';
  const drawing=new S.Drawing($('art'),$('paper'));
- const defaults=['#342c29','#6d4132','#a44d49','#cc7557','#e6b75f','#5d7656','#38736c','#3f667e','#62618c','#8a5570','#bab6a7','#fff8e9'];
+ const defaults=['#342c29','#765849','#ac6669','#c78f78','#d0ac70','#738264','#527d77','#59758e','#79748b','#a18597','#b9ad98','#fff8e9'];
  const sizes={free:['任意のサイズ',140,100],square:['正方形',120,120],postcard:['葉書',100,148],a6:['A6',105,148],b6:['B6（JIS）',128,182],a5:['A5',148,210],a4:['A4',210,297]};
  const notes={pencil:'細かな黒鉛が紙に重なります。面を薄く塗るときは「寝かせる」を選べます。',marker:'ゆっくり引くと濃く、速く引くと淡くなります。乾いた紙ではインクが繊維に吸われ、濡れたうちに重ねると境界がなじみます。',ink:'ペン先の太さ表示は描き分けの目安です。「太さ」で細かく変えられます。',crayon:'筆圧を弱めると紙の色が粒の間からのぞきます。',water:'乾いた紙では輪郭が残り、水筆で先に濡らすと色が水に沿って広がります。乾いてからも下の色が透けます。「絵の具の性質」で紙に残る粒を選べます。','water-pen':'乾きかけの色に水を足すと、顔料が外へ動いて縁に集まります。白紙の先濡らしや、乾いた色にも使えます。',eraser:'選択中のレイヤーから消します。'};
  let palette=[...defaults],tool='pencil',color=palette[0],texture=null;
@@ -25,6 +25,8 @@
  };
  const checked=btn=>btn.getAttribute('aria-pressed')==='true';
  const hex=/^#[0-9a-f]{6}$/i;
+ const savedPalette=values=>Array.isArray(values)?values.filter(value=>typeof value==='string'&&hex.test(value)).slice(0,20):[];
+ const sameColor=(a,b)=>a.toLowerCase()===b.toLowerCase();
  const cap=(n,lo,hi,fallback)=>Number.isFinite(n)?S.clamp(n,lo,hi):fallback;
  function paperUI(){
   const p=drawing.paper.settings;
@@ -34,14 +36,44 @@
  function applyPaper(settings){
   dryMedia();drawing.paper.set(settings,texture?.image||null);paperUI();setTimeout(warm,0);changed();
  }
- function paletteUI(){
-  $('palette').replaceChildren(...palette.map((value,i)=>{
-   const b=document.createElement('button');b.className='swatch';b.style.backgroundColor=value;
-   b.setAttribute('aria-label','パレット '+(i+1)+' '+value);b.setAttribute('aria-pressed',String(value===color));b.title=value;
-   b.onclick=()=>chooseColor(value);return b;
+ function paletteButtons(container,isSelected,select){
+  container.replaceChildren(...palette.map((value,index)=>{
+   const button=document.createElement('button');button.type='button';button.className='swatch';button.style.backgroundColor=value;
+   button.setAttribute('aria-label','パレット '+(index+1)+' '+value);
+   button.setAttribute('aria-pressed',String(isSelected(value,index)));button.title=value;
+   button.onclick=()=>{select(value,index);container.children[index]?.focus({preventScroll:true});};
+   return button;
   }));
  }
- function chooseColor(value){color=value;$('color').value=value;paletteUI();setTimeout(warm,0);changed();}
+ function paletteUI(){
+  paletteButtons($('palette'),value=>sameColor(value,color),chooseColor);
+  $('color').querySelector('.color-chip').style.backgroundColor=color;
+  $('color').setAttribute('aria-label','描画色を選ぶ '+color);
+ }
+ function chooseColor(value){color=value;paletteUI();setTimeout(warm,0);changed();}
+ let editSlot=null;
+ const colorDialog=$('color-dialog');
+ const picker=new SketchColorPicker(colorDialog,value=>{
+  if(editSlot===null)chooseColor(value);
+  else if(!sameColor(palette[editSlot],value)){
+   palette[editSlot]=value;paletteUI();persistPalette();changed();
+  }
+ });
+ function selectPaletteSlot(index){
+  editSlot=index;
+  paletteButtons($('palette-edit-swatches'),(_,slot)=>slot===editSlot,(_,slot)=>selectPaletteSlot(slot));
+  picker.reset(palette[index]);
+ }
+ function openColor(edit){
+  if(booting||busy||drawing.stroke)return;
+  editSlot=null;
+  $('palette-edit-slots').hidden=!edit;
+  $('color-title').textContent=edit?'パレットを編集':'描画色を選ぶ';
+  $('color-apply').textContent=edit?'パレットに保存':'この色で描く';
+  if(edit)selectPaletteSlot(Math.max(0,palette.findIndex(value=>sameColor(value,color))));
+  else picker.reset(color);
+  colorDialog.showModal();
+ }
  function historyUI(){
   $('undo').disabled=!drawing.undo.length&&!drawing.wetJournal?.tiles.size;
   $('redo').disabled=!drawing.redo.length;
@@ -260,11 +292,12 @@
  for(const b of $('brushes').children)b.onclick=()=>{
   tool=b.dataset.brush;$('size').value=brushDefaults[tool];toolUI();setTimeout(warm,0);changed();
  };
- $('color').oninput=()=>chooseColor($('color').value);
+ $('color').onclick=()=>openColor(false);
+ $('edit-palette').onclick=()=>openColor(true);
  $('add-color').onclick=()=>{
-  if(palette.includes(color))return;
+  if(booting||busy||palette.some(value=>sameColor(value,color)))return;
   if(palette.length>=20){status('パレットは20色までです。');return;}
-  palette.push(color);paletteUI();changed();
+  palette.push(color);paletteUI();persistPalette();changed();
  };
  $('pick').onclick=()=>{picking=!checked($('pick'));$('pick').setAttribute('aria-pressed',String(picking));};
  for(const key of ['opacity','size','hardness','pencil-tip','nib','wet','pigment','water-paint','pencil-pressure','touch-draw','stabilize'])$(key).oninput=()=>{toolUI();changed();};
@@ -399,10 +432,10 @@
   drawing.reset(raw.width,raw.height,layers);texture=nextTexture;drawing.paper.set(settings,texture?.image||null);
   drawing.active=Math.round(cap(raw.active,0,layers.length-1,0));dpi=cap(raw.dpi,72,600,254);
   mm=Array.isArray(raw.mm)&&raw.mm.length===2&&raw.mm.every(x=>Number.isFinite(x)&&x>=10&&x<=500)?raw.mm:[raw.width/dpi*25.4,raw.height/dpi*25.4];
-  palette=Array.isArray(raw.palette)?[...new Set(raw.palette.filter(c=>typeof c==='string'&&hex.test(c)))].slice(0,20):[...defaults];
+  palette=savedPalette(raw.palette);
   if(!palette.length)palette=[...defaults];
   const b=raw.settings||{};tool=Object.hasOwn(S.modes,b.tool)?b.tool:'pencil';color=hex.test(b.color)?b.color:palette[0];
-  $('color').value=color;$('size').value=cap(b.size,1,180,brushDefaults[tool]);$('opacity').value=cap(b.opacity,5,100,90);
+  $('size').value=cap(b.size,1,180,brushDefaults[tool]);$('opacity').value=cap(b.opacity,5,100,90);
   $('wet').value=cap(b.wet,0,100,56);$('pigment').value=cap(b.pigment,0,100,66);$('pencil-pressure').value=cap(b.pencilPressure,0,100,65);$('hardness').value=['HB','2B','4B'].includes(b.hardness)?b.hardness:'2B';
   $('pencil-tip').value=b.pencilTip==='side'?'side':'point';
   $('water-paint').value=['smooth','granulating'].includes(b.waterPaint)?b.waterPaint:'auto';
@@ -412,7 +445,7 @@
  }
  onFile('open-file',async file=>{
   if(file.size>96*1024*1024)throw Error('制作データは96 MiB以下にしてください。');
-  const raw=JSON.parse(await file.text());await readProject(raw);changed();$('file-dialog').close();
+  const raw=JSON.parse(await file.text());await readProject(raw);persistPalette();changed();$('file-dialog').close();
  });
  $('backup').onclick=async()=>{
   if(busy)return;busy=true;
@@ -452,10 +485,17 @@
  }
  function loadAuto(){
   return new Promise((resolve,reject)=>{
-   const t=storage.transaction('project'),s=t.objectStore('project'),record=s.get('current'),revision=s.get('revision');
-   t.oncomplete=()=>{storedRevision=revision.result||0;resolve(record.result);};
+   const t=storage.transaction('project'),s=t.objectStore('project');
+   const record=s.get('current'),revision=s.get('revision'),colors=s.get('palette');
+   t.oncomplete=()=>{storedRevision=revision.result||0;resolve({project:record.result,colors:savedPalette(colors.result)});};
    t.onabort=()=>reject(t.error);
   });
+ }
+ function persistPalette(){
+  if(!storage||trial)return;
+  const t=storage.transaction('project','readwrite');
+  t.objectStore('project').put([...palette],'palette');
+  t.onabort=()=>status('パレットを端末に保存できませんでした。');
  }
  function changed(){
   if(booting||trial)return;
@@ -486,8 +526,8 @@
  document.addEventListener('visibilitychange',()=>{if(document.hidden){stopStroke(true);save();}});
  if(trial){
   tool='water';color='#326b9e';dpi=254;mm=[90,62];
-  palette=[color,'#d84c6c','#dec052','#38736c',...defaults].slice(0,16);
-  $('color').value=color;$('size').value=brushDefaults.water;$('wet').value=78;
+  palette=[color,'#b96f80','#c9a655','#56887c',...defaults].slice(0,16);
+  $('size').value=brushDefaults.water;$('wet').value=78;
   $('trial-tip').hidden=false;$('trial-link').textContent='作品へ戻る';
   $('trial-link').href=location.pathname;$('trial-link').removeAttribute('target');
   $('trial-clear').hidden=false;
@@ -501,7 +541,14 @@
   drawing.reset(drawing.width,drawing.height);drawing.paper.set(settings,texture?.image||null);projectUI();
  };
  (async()=>{
-  try{if(!trial){storage=await db();const previous=await loadAuto();if(previous)await readProject(previous);}}
+  try{
+   if(!trial){
+    storage=await db();
+    const previous=await loadAuto();
+    if(previous.project)await readProject(previous.project);
+    if(previous.colors.length){palette=previous.colors;paletteUI();}
+   }
+  }
   catch{status('自動保存データを開けませんでした。');}
   finally{booting=false;setTimeout(warm,0);}
  })();
