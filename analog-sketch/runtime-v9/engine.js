@@ -7,13 +7,7 @@ const Sketch = (() => {
  };
  const modes={pencil:'鉛筆',marker:'マーカー',ink:'ミリペン',crayon:'クレヨン',water:'水彩','water-pen':'水筆',eraser:'消しゴム'};
  const limits={pixels:8_500_000,layerPixels:12_500_000,edge:4400,layers:6,history:32*1024*1024};
- // The selected color determines each channel's dye transmission. A stroke
- // lays down a translucent film, so a second dye filters the light left by the first.
- const markerDye=color=>'#'+color.slice(1).match(/../g).map(channel=>{
-  const v=parseInt(channel,16)/255;
-  return Math.round(255*(.018+.982*v**1.43)).toString(16).padStart(2,'0');
- }).join('');
- const aqueous=tool=>tool==='water'||tool==='water-pen';
+ const wetKind=tool=>tool==='marker'?'marker':tool==='water'||tool==='water-pen'?'water':null;
  const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
  const canvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
  const mix=(a,b,t)=>a+(b-a)*t;
@@ -26,9 +20,9 @@ const Sketch = (() => {
  const validSize=(w,h,count=1)=>Number.isInteger(w)&&Number.isInteger(h)&&w>=32&&h>=32&&w<=limits.edge&&h<=limits.edge&&w*h<=limits.pixels&&w*h*count<=limits.layerPixels;
  const united=(a,b)=>!a?b:!b?a:{x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),r:Math.max(a.r,b.r),b:Math.max(a.b,b.b)};
  class Paper {
-  constructor(target){this.target=target;this.settings=paperPreset('sketch');this.tile=canvas(160,160);this.values=null;this.texture=null;this.graphiteCache=new Map();}
+  constructor(target){this.target=target;this.settings=paperPreset('sketch');this.tile=canvas(160,160);this.values=null;this.texture=null;}
   set(settings,texture=this.texture){
-   this.settings=settings;this.texture=texture;this.graphiteCache.clear();const c=this.tile,x=c.getContext('2d',{willReadFrequently:true});
+   this.settings=settings;this.texture=texture;const c=this.tile,x=c.getContext('2d',{willReadFrequently:true});
    const image=x.createImageData(c.width,c.height);this.values=new Uint8Array(c.width*c.height);
    let source;
    if(texture){
@@ -57,29 +51,6 @@ const Sketch = (() => {
    const weight={pencil:1.6,crayon:2.1,water:.75,marker:.2,ink:.15}[tool]||0;
    return clamp(1-(1-v)*influence*weight,.16,1.05);
   }
-  graphite(color,hardness,pressure){
-   const bin=Math.round(clamp(pressure,0,1)*6),key=color+hardness+bin;
-   if(this.graphiteCache.has(key))return this.graphiteCache.get(key);
-   const p=bin/6,firm={HB:.75,'2B':1,'4B':1.14}[hardness]||1;
-   const c=canvas(160,160),ctx=c.getContext('2d'),img=ctx.createImageData(160,160);
-   const [r,g,b]=color.slice(1).match(/../g).map(x=>parseInt(x,16));
-   const coupling=Math.sqrt(this.settings.grain*this.settings.impact)/100;
-   const threshold=.77-.51*p-(firm-1)*.20;
-   for(let y=0,i=0;y<160;y++)for(let x=0;x<160;x++,i++){
-    const profile=(this.values?.[i]??137)/255;
-    const grit=seed(x,y,63)*.74+noise(x/2.9,y/2.9,51)*.26;
-    const surface=mix(grit,profile*.68+grit*.32,clamp(coupling*1.42,0,.88));
-    const contact=clamp((surface-threshold+.095)/.22,0,1);
-    const density=(.24+.57*p)*firm*(.017+.90*contact+(.03+.06*p)*grit);
-    const o=i*4;
-    img.data[o]=r;img.data[o+1]=g;img.data[o+2]=b;img.data[o+3]=Math.round(255*clamp(density,0,.89));
-   }
-   ctx.putImageData(img,0,0);
-   const pattern=ctx.createPattern(c,'repeat');
-   this.graphiteCache.set(key,pattern);
-   if(this.graphiteCache.size>42)this.graphiteCache.delete(this.graphiteCache.keys().next().value);
-   return pattern;
-  }
   paint(c){
    const x=c.getContext('2d');x.fillStyle=this.settings.color;x.fillRect(0,0,c.width,c.height);
    if(this.values&&this.settings.grain){x.fillStyle=x.createPattern(this.tile,'repeat');x.fillRect(0,0,c.width,c.height);}
@@ -101,49 +72,13 @@ const Sketch = (() => {
   x.putImageData(pix,0,0);textures.set(key,c);if(textures.size>84)textures.delete(textures.keys().next().value);
   return c;
  }
- function markerShape(ctx,start,end,width,nib,scale){
-  const dx=end.x-start.x,dy=end.y-start.y,d=Math.hypot(dx,dy);
-  const angle=nib==='chisel'?-.49:(d?Math.atan2(dy,dx):0);
-  const pressure=s=>width*(nib==='chisel'?.46:.50*(.36+.64*Math.sqrt(s.p)))*scale;
-  const a=pressure(start),b=pressure(end),aspect=nib==='chisel'?.48:.87;
-  ctx.beginPath();
-  if(d){
-   const bx=-dy/d,by=dx/d;
-   const normal=Math.hypot((bx*Math.cos(angle)+by*Math.sin(angle)),(by*Math.cos(angle)-bx*Math.sin(angle))*aspect);
-   ctx.moveTo(start.x+bx*a*normal,start.y+by*a*normal);ctx.lineTo(start.x-bx*a*normal,start.y-by*a*normal);
-   ctx.lineTo(end.x-bx*b*normal,end.y-by*b*normal);ctx.lineTo(end.x+bx*b*normal,end.y+by*b*normal);ctx.closePath();
-  }
-  if(nib==='chisel'){
-   const c=Math.cos(angle),s=Math.sin(angle);
-   for(const [i,[u,v]] of [[-1,-1],[1,-1],[1,1],[-1,1]].entries()){
-    const x=end.x+b*(u*c-v*aspect*s),y=end.y+b*(u*s+v*aspect*c);
-    if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
-   }
-   ctx.closePath();
-  }else{
-   ctx.moveTo(end.x+Math.cos(angle)*b,end.y+Math.sin(angle)*b);
-   ctx.ellipse(end.x,end.y,Math.max(.2,b),Math.max(.2,b*aspect),angle,0,Math.PI*2);
-  }
-  ctx.fill();
- }
- function pencilMark(ctx,paper,s,x,y,p,tx,ty,first){
-  const tilt=clamp(Math.hypot(tx,ty)/90,0,.88),angle=tilt>.04?Math.atan2(ty,tx):0;
-  const firm={HB:.80,'2B':1,'4B':1.15}[s.hardness]||1;
-  const r=Math.max(.7,s.size*(.17+.30*Math.sqrt(p))*firm*(first?.82:1));
-  const rx=r*(1+tilt*1.23);
-  ctx.fillStyle=paper.graphite(s.color,s.hardness,p);
-  ctx.globalAlpha=.42;
-  ctx.beginPath();ctx.ellipse(x,y,rx,r,angle,0,Math.PI*2);ctx.fill();
-  ctx.globalAlpha=.79;
-  ctx.beginPath();ctx.ellipse(x,y,rx*.82,r*.80,angle,0,Math.PI*2);ctx.fill();
- }
  class Drawing {
-  constructor(art,paperCanvas){this.art=art;this.paperCanvas=paperCanvas;this.paper=new Paper(paperCanvas);this.layers=[];this.stroke=null;this.water=null;this.waterJournal=null;this.undo=[];this.redo=[];}
+  constructor(art,paperCanvas){this.art=art;this.paperCanvas=paperCanvas;this.paper=new Paper(paperCanvas);this.layers=[];this.stroke=null;this.wetField=null;this.wetJournal=null;this.undo=[];this.redo=[];}
   reset(w,h,layers=[]){
    if(!validSize(w,h,Math.max(1,layers.length)))throw Error('この試作版のキャンバス容量を超えています。');
    this.width=w;this.height=h;this.layers=layers.length?layers:[this.layer('レイヤー 1',w,h)];this.active=this.layers.length-1;
    for(const c of [this.art,this.paperCanvas]){c.width=w;c.height=h;}
-   this.overlay=canvas(w,h);this.markerCore=null;this.undo=[];this.redo=[];this.stroke=null;this.water=null;this.waterJournal=null;
+   this.overlay=canvas(w,h);this.undo=[];this.redo=[];this.stroke=null;this.wetField=null;this.wetJournal=null;
    this.paper.paint(this.paperCanvas);this.paint();
   }
   layer(name,w=this.width,h=this.height){return {name,opacity:1,image:canvas(w,h)};}
@@ -158,34 +93,17 @@ const Sketch = (() => {
    ctx.clearRect(x,y,w,h);
    for(const [i,layer] of this.layers.entries()){
     ctx.globalAlpha=layer.opacity;
-    if(this.stroke?.tool==='marker'&&i===this.active){
-     this.previewMarker(ctx,layer,x,y,w,h);continue;
-    }
     ctx.drawImage(layer.image,x,y,w,h,x,y,w,h);
-    if(this.stroke && this.stroke.tool!=='eraser' && !aqueous(this.stroke.tool) && i===this.active){
-     ctx.globalAlpha=this.stroke.opacity*layer.opacity;ctx.drawImage(this.overlay,x,y,w,h,x,y,w,h);
+    if(this.stroke && this.stroke.tool!=='eraser' && !this.stroke.kind && i===this.active){
+     ctx.globalAlpha=this.stroke.opacity*layer.opacity;
+     this.compositeStroke(ctx,x,y,w,h);
     }
    }
    ctx.globalAlpha=1;
   }
-  markerDeposit(ctx,x,y,w,h,left=x,top=y){
-   // Two opaque coverage masks give a thin feather and a uniform dye film.
-   // The film is applied once per pass, including in the live preview.
-   ctx.globalCompositeOperation='multiply';
-   ctx.globalAlpha=this.stroke.opacity*.19;
-   ctx.drawImage(this.overlay,x,y,w,h,left,top,w,h);
-   ctx.globalAlpha=this.stroke.opacity*.33;
-   ctx.drawImage(this.markerCore,x,y,w,h,left,top,w,h);
-   ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
-  }
-  previewMarker(ctx,layer,x,y,w,h){
-   const c=this.markerScratch||=(canvas(128,128)),target=c.getContext('2d');
-   for(let top=y;top<y+h;top+=128)for(let left=x;left<x+w;left+=128){
-    const sw=Math.min(128,x+w-left),sh=Math.min(128,y+h-top);
-    target.clearRect(0,0,sw,sh);target.drawImage(layer.image,left,top,sw,sh,0,0,sw,sh);
-    this.markerDeposit(target,left,top,sw,sh,0,0);
-    ctx.drawImage(c,0,0,sw,sh,left,top,sw,sh);
-   }
+  compositeStroke(ctx,x,y,w,h){
+   if(this.stroke.tool==='pencil')GraphiteTransfer.transfer(ctx,this.overlay,this.paper,this.stroke,x,y,w,h);
+   else ctx.drawImage(this.overlay,x,y,w,h,x,y,w,h);
   }
   bounds(x,y,r){return {x:clamp(Math.floor(x-r),0,this.width),y:clamp(Math.floor(y-r),0,this.height),r:clamp(Math.ceil(x+r),0,this.width),b:clamp(Math.ceil(y+r),0,this.height)};}
   collect(rect, capture){
@@ -196,12 +114,12 @@ const Sketch = (() => {
     tiles.set(key,{x:left,y:top,w,h,before:capture?ctx.getImageData(left,top,w,h):null});
    }
   }
-  captureWater(tile){
-   if(!this.waterJournal)this.waterJournal={layer:this.water.layer,tiles:new Map()};
-   const journal=this.waterJournal.tiles;
+  captureWet(tile){
+   if(!this.wetJournal)this.wetJournal={layer:this.wetField.layer,tiles:new Map()};
+   const journal=this.wetJournal.tiles;
    const {x,y,w,h}=tile,key=y*this.width+x;
    if(journal.has(key))return;
-   journal.set(key,{x,y,w,h,before:this.water.ctx.getImageData(x,y,w,h)});
+   journal.set(key,{x,y,w,h,before:this.wetField.ctx.getImageData(x,y,w,h)});
   }
   record(layer,tiles){
    const beforeBytes=tiles.reduce((n,t)=>n+t.before.data.byteLength*2,0);
@@ -213,10 +131,10 @@ const Sketch = (() => {
    while(total>limits.history)total-=this.undo.shift().bytes;
    return true;
   }
-  closeWaterJournal(commit=true){
-   const journal=this.waterJournal;
+  closeWetJournal(commit=true){
+   const journal=this.wetJournal;
    if(!journal)return false;
-   this.waterJournal=null;
+   this.wetJournal=null;
    const ctx=journal.layer.image.getContext('2d'),tiles=[];
    for(const t of journal.tiles.values()){
     if(!commit){
@@ -228,46 +146,76 @@ const Sketch = (() => {
    }
    return commit&&this.record(journal.layer,tiles);
   }
-  waterPulse(){
-   if(!this.water)return false;
-   this.water.step();
-   const changed=this.water.render()>0;
-   if(!this.water.running&&!this.stroke){
-    this.closeWaterJournal();this.water=null;
+  wetPulse(now,ms=Infinity){
+   const field=this.wetField;
+   if(!field)return false;
+   const start=performance.now(),pending=field.painted.size>0;
+   const s=this.stroke,point=s?.last;
+   if(s?.kind==='marker'&&Number.isFinite(now)&&Number.isFinite(point?.time)&&now-point.time>110){
+    const hold=clamp((now-point.time-110)/440,0,1);
+    if(hold>s.hold){
+     s.hold=hold;
+     this.wetField.seedMarker(s,{...point,angle:s.angle,load:.59+.54*hold});
+    }
+   }
+   if(!pending)field.step();
+   const changed=field.render(Math.max(2,ms-(performance.now()-start)))>0;
+   if(!field.running&&!field.painted.size&&!this.stroke){
+    this.closeWetJournal();this.wetField=null;
    }
    return changed;
   }
   dry(){
-   if(!this.water)return false;
-   this.closeWaterJournal();
-   this.water.step(true);this.water.render();
-   const changed=this.closeWaterJournal();
-   this.water=null;return changed;
+   if(!this.wetField)return false;
+   this.closeWetJournal();
+   this.wetField.step(true);this.wetField.render();
+   const changed=this.closeWetJournal();
+   this.wetField=null;return changed;
   }
-  moveWater(s,point,render){
-   if(!this.water)this.water=new WaterField(this,this.layers[this.active]);
+  moveWet(s,point,render){
+   const marker=s.kind==='marker',layer=this.layers[this.active];
+   if(!this.wetField)this.wetField=new WetField(this,layer,s.tool,s.size);
    const a=s.last||point,dx=point.x-a.x,dy=point.y-a.y,d=Math.hypot(dx,dy);
-   const step=Math.max(this.water.stride*.70,s.size*.18);
+   let load;
+   if(marker){
+    if(d>.1){
+     const elapsed=point.time-a.time;
+     const instant=elapsed>0?1000*d/(Math.max(.5,elapsed)*Math.max(8,s.size)):9;
+     // Smooth velocity in time instead of by event count.
+     const weight=Number.isFinite(elapsed)?1-Math.exp(-Math.max(4,elapsed)/32):1;
+     s.speed=mix(s.speed??instant,instant,weight);
+     if(s.nib!=='chisel')s.angle=Math.atan2(dy,dx);
+     s.hold=0;
+    }
+    load=.31+.74/(1+(s.speed??9)/6.2);
+   }
+   const step=Math.max(this.wetField.stride*.70,s.size*(marker?.13:.086));
    let v=s.last?s.carry:0;
    while(v<=d){
     const t=d?v/d:1,p={x:mix(a.x,point.x,t),y:mix(a.y,point.y,t),p:mix(a.p,point.p,t)};
-    if(this.water.tiles.size>=this.water.capacity&&!this.water.tile(Math.floor(p.x/this.water.stride),Math.floor(p.y/this.water.stride))){
-     // Settle this field before moving to a disjoint region of a large canvas.
-     this.water.step(true);this.water.render();
-     this.water=new WaterField(this,this.layers[this.active]);
+    if(this.wetField.tiles.size>=this.wetField.capacity&&!this.wetField.tile(Math.floor(p.x/this.wetField.stride),Math.floor(p.y/this.wetField.stride))){
+     // Settle the earlier area when a stroke exceeds the active tile budget.
+     this.wetField.step(true);this.wetField.render();
+     this.wetField=new WetField(this,layer,s.tool,s.size);
     }
-    this.water.seed(s,p);v+=step;
+    if(marker)this.wetField.seedMarker(s,{...p,load,angle:s.angle});
+    else this.wetField.seed(s,p);
+    v+=step;
    }
-   s.carry=v-d;s.last=point;
-   if(render)this.water.render();
+   s.carry=v-d;
+   // Identical-position events should not restart the stationary-contact clock.
+   if(!marker||!s.last||d>.1)s.last=point;
+   if(render)this.wetField.render();
   }
   begin(settings,point){
    if(this.stroke)return;
    this.historySkipped=false;
-   if(aqueous(settings.tool))this.closeWaterJournal();
-   else if(this.water)this.dry();
-   if(settings.tool==='marker'&&!this.markerCore)this.markerCore=canvas(this.width,this.height);
-   this.stroke={...settings,dye:settings.tool==='marker'?markerDye(settings.color):null,tiles:new Map(),dirty:null,last:null,carry:0,index:0};
+   const kind=wetKind(settings.tool);
+   if(this.wetField && (!kind || this.wetField.marker!==(kind==='marker')))this.dry();
+   else if(this.wetField)this.closeWetJournal();
+   this.stroke={...settings,kind,tiles:new Map(),dirty:null,last:null,carry:0,index:0,
+    ...(kind?{pass:Symbol()}:{}),
+    ...(kind==='marker'?{hold:0,angle:settings.nib==='chisel'?-.49:0}:{})};
    this.append(point);
   }
   append(point,render=true){
@@ -276,27 +224,14 @@ const Sketch = (() => {
    // Ignore a sudden move through the margins. A resumed input starts a new segment.
    if(point.x<0||point.x>=this.width||point.y<0||point.y>=this.height){s.last=null;s.carry=0;return;}
    const width=s.size,tool=s.tool;
-   if(aqueous(tool)){this.moveWater(s,point,render);return;}
-   const pad=width*(tool==='marker'?.65:tool==='pencil'?1.17:1.65)+4;
+   if(s.kind){this.moveWet(s,point,render);return;}
+   const pad=tool==='pencil'?GraphiteTransfer.padding(s,a,point):width*1.65+4;
    const area=united(this.bounds(a.x,a.y,pad),this.bounds(point.x,point.y,pad));
    const ctx=(tool==='eraser'?this.layers[this.active].image:this.overlay).getContext('2d');
    ctx.globalAlpha=1;ctx.fillStyle=s.color;ctx.strokeStyle=s.color;
    this.collect(area,tool==='eraser');
-   if(tool==='marker'){
-    const core=this.markerCore.getContext('2d');
-    ctx.fillStyle=core.fillStyle=s.dye;
-    markerShape(ctx,a,point,width,s.nib,1.055);
-    markerShape(core,a,point,width,s.nib,.937);
-   }else if(tool==='pencil'){
-    const step=Math.max(.85,width*.20);
-    let v=s.last?s.carry:0;
-    while(v<=d){
-     const t=d?v/d:1;
-     pencilMark(ctx,this.paper,s,mix(a.x,point.x,t),mix(a.y,point.y,t),mix(a.p,point.p,t),
-      mix(a.tx||0,point.tx||0,t),mix(a.ty||0,point.ty||0,t),s.index++===0);
-     v+=step;
-    }
-    s.carry=v-d;
+   if(tool==='pencil'){
+    GraphiteTransfer.extend(ctx,this.paper,s,a,point,d);
    }else if(tool==='eraser'||tool==='ink'){
     ctx.globalCompositeOperation=tool==='eraser'?'destination-out':'source-over';
     ctx.globalAlpha=tool==='eraser'?s.opacity:tool==='ink'?this.paper.tooth(point.x,point.y,tool):1;
@@ -328,10 +263,11 @@ const Sketch = (() => {
   }
   finish(commit=true){
    const s=this.stroke;if(!s)return false;
-   if(aqueous(s.tool)){
+   if(s.kind){
+    this.wetField?.render();
     this.stroke=null;
-    const result=this.closeWaterJournal(commit);
-    if(!commit||!this.water?.running)this.water=null;
+    const result=this.closeWetJournal(commit);
+    if(!commit||!this.wetField?.running)this.wetField=null;
     return result;
    }
    const layer=this.layers[this.active],ctx=layer.image.getContext('2d');
@@ -344,8 +280,7 @@ const Sketch = (() => {
     for(const t of tiles){
      const {x,y,w,h}=t;
      if(!this.historySkipped)t.before=ctx.getImageData(x,y,w,h);
-     if(s.tool==='marker')this.markerDeposit(ctx,x,y,w,h);
-     else ctx.drawImage(this.overlay,x,y,w,h,x,y,w,h);
+     this.compositeStroke(ctx,x,y,w,h);
     }
     ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
    }
@@ -353,7 +288,6 @@ const Sketch = (() => {
    const overlay=this.overlay.getContext('2d');
    for(const {x,y,w,h,before} of tiles){
     if(s.tool!=='eraser')overlay.clearRect(x,y,w,h);
-    if(s.tool==='marker')this.markerCore.getContext('2d').clearRect(x,y,w,h);
     if(s.tool==='eraser'&&!commit)ctx.putImageData(before,x,y);
     this.paint({x,y,r:x+w,b:y+h});
    }
@@ -370,7 +304,7 @@ const Sketch = (() => {
    return !!(commit&&s.dirty);
   }
   history(reverse){
-   if(this.water){this.closeWaterJournal();this.water=null;}
+   if(this.wetField){this.closeWetJournal();this.wetField=null;}
    const from=reverse?this.undo:this.redo,to=reverse?this.redo:this.undo,entry=from.pop();
    if(!entry)return false;
    const ctx=entry.layer.image.getContext('2d');let rect;
@@ -383,8 +317,7 @@ const Sketch = (() => {
    x.globalAlpha=1;return c;
   }
  }
- const warm=(tool,color,paper,hardness)=>{
-  if(tool==='pencil'&&paper)for(let i=0;i<=6;i++)paper.graphite(color,hardness,i/6);
+ const warm=(tool,color)=>{
   if(tool==='crayon')for(let i=0;i<4;i++)crayonStamp(color,i);
  };
  return {Drawing,papers,modes,limits,canvas,clamp,paperPreset,validSize,warm,mergeBounds:united};
