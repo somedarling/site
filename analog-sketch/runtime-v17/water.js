@@ -125,9 +125,9 @@ const WetField=(()=>{
     if(added<.003)continue;
     t.dose[i]=amount;
     const solvent=clamp((.30+amount*.83)*cover/(this.absorbency*(1+.24*wick)),0,1.34);
-    d[o+W]=Math.max(d[o+W],solvent)+added*.11+wetJoin*added*.27;
+    d[o+W]=Math.max(d[o+W],solvent)+added*.11+wetJoin*added*(.16+.24*this.mixStrength);
     if(wetJoin>.025&&d[o+S]>.01&&this.mixStrength>0){
-     const release=clamp(added*wetJoin*(.62+wick)*this.mixStrength,0,.16);
+     const release=clamp(added*wetJoin*(.98+wick)*this.mixStrength**1.5,0,.21);
      remobilize(d,o,release,false);
     }
     // Some of a fresh mark soaks into the fibers immediately. In a
@@ -187,16 +187,18 @@ const WetField=(()=>{
      const mobile=d[o+S]*fall*(.10+.34*wet+.30*pulse);
      if(mobile)remobilize(d,o,mobile/d[o+S],true);
     }else{
-     const amount=((s.pigment??66)/100)*s.opacity*(.69+.47*p.p)*fall*(1-.46*wet)*(1-wet*.23*wick);
+     const amount=((s.pigment??66)/100)*s.opacity*(.69+.47*p.p)*fall*(1-.46*wet)*(1-wet*.23*wick)*
+      (1+.045*prewet*this.mixStrength);
      const added=Math.max(0,amount-t.dose[i]);
      if(added>0){
       t.dose[i]=amount;
       // Relatively dry fibers take up part of the pigment at contact. On
       // damp paper the same pigment remains mobile in the surrounding water.
-      const lift=clamp(added*wet*prewet*(.42+.75*wick)*this.mixStrength,0,.13);
+      const lift=clamp(added*wet*prewet*(.74+wick)*this.mixStrength**1.6,0,.19);
       if(lift>.001&&d[o+S]>.01)remobilize(d,o,lift,true);
       const anchoring=clamp((.59-tooth)*.42-wick*.09,0,.13);
-      const pinned=clamp((1-prewet)*(.79-.68*wet)+anchoring*prewet,0,1);
+      const wetLayer=wash>.035?prewet*(1-this.mixStrength)**2.2*.58:0;
+      const pinned=clamp((1-prewet)*(.79-.68*wet)+anchoring*prewet+wetLayer,0,1);
       const mobile=added*(1-pinned),fixed=added-mobile;
       d[o+M]+=mobile;d[o+R]+=mobile*red;d[o+G]+=mobile*green;d[o+B]+=mobile*blue;d[o+MG]+=mobile*sediment;
       d[o+S]+=fixed;d[o+SR]+=fixed*red;d[o+SG]+=fixed*green;d[o+SB]+=fixed*blue;d[o+SGR]+=fixed*sediment;
@@ -209,7 +211,7 @@ const WetField=(()=>{
   step(force=false){
    if(!this.running)return false;
    const marker=this.marker,absorb=this.absorbency,neighbors=marker?edges.length:flows.length;
-   const mixing=this.mixStrength;
+   const mixing=this.mixStrength,exchange=mixing**1.45,advection=.35+.83*(1-(1-mixing)**1.7);
    const donors=[...this.active];
    const working=new Set(donors);
    if(!force)for(const t of donors)for(const [dx,dy] of edges){
@@ -250,9 +252,15 @@ const WetField=(()=>{
        clamp(other*8,0,1)*clamp((w-other-.045)*3.5,0,1)*weight;
       // Dye still moves where two ink passes meet, while the solvent can
       // move further than the color at the edge of a single stroke.
-      const inkNearby=marker&&n.data[q+M]+n.data[q+S]>.022;
-      const motion=marker ? (inkNearby ? flow/w*.23+bridge*(.035+.275*mixing)*weight : flow/w*.075) :
-       Math.min(.17*weight,flow/w*(.53+.63*dryFront+.60*surge)+bridge*(.06+.225*mixing)*weight*fibre+push+dryingEdge);
+      const pigmentNearby=n.data[q+M]+n.data[q+S]>.022;
+      // Pigment can spread freely into clear water. At colored joins the
+      // slider changes how readily two wet deposits exchange pigment.
+      const motion=marker
+       ? (pigmentNearby
+         ? Math.min(.18*weight,flow/w*(.13+.16*mixing)+bridge*(.009+.38*exchange)*weight)
+         : flow/w*.075)
+       : Math.min(.17*weight,flow/w*(.53+.63*dryFront+.60*surge)*
+         (pigmentNearby?advection:1)+bridge*(pigmentNearby?.015+.42*exchange:.195)*weight*fibre+push+dryingEdge);
       if(surge>.02&&flow>.002){
        const front=surge*motion*.51;
        t.next[o+F]-=front;n.next[q+F]+=front;

@@ -21,10 +21,10 @@ const DryMedia=(()=>{
    const coupling=Math.sqrt(paper.settings.grain*paper.settings.impact)/100;
    for(let y=0,i=0;y<160;y++)for(let x=0;x<160;x++,i++){
     const tooth=(paper.values?.[i]??140)/255;
-    const ridge=field(x,y,3.5,14),fibre=field(x,y,6.5,77);
+    const ridge=field(x,y,2.2,14),fibre=field(x,y,4.1,77);
     cache.relief[i*3]=ridge;
     cache.relief[i*3+1]=fibre;
-    cache.relief[i*3+2]=.57*ridge+.28*fibre+.15*grain(x,y,28)+(tooth-.52)*coupling*.67;
+    cache.relief[i*3+2]=.56*ridge+.21*fibre+.23*grain(x,y,28)+(tooth-.52)*coupling*.39;
    }
    paperTiles.set(paper,cache);
   }
@@ -36,7 +36,8 @@ const DryMedia=(()=>{
   const channels=rgb(color),pressure=level/7;
   for(let i=0,j=0;i<pixels.data.length;i+=4,j+=3){
    const ridge=cache.relief[j],fibre=cache.relief[j+1],relief=cache.relief[j+2];
-   const contact=clamp((relief-(.60-.39*pressure))*3.65);
+   const coverage=clamp((relief-(.59-.41*pressure))*2.8);
+   const contact=mix(.19+.18*pressure,1,coverage);
    const polish=Math.max(0,ridge-.58)*pressure*.22;
    for(let c=0;c<3;c++)pixels.data[i+c]=mix(channels[c]*(.91+.09*fibre),246,polish);
    pixels.data[i+3]=255*contact*(.66+.31*pressure);
