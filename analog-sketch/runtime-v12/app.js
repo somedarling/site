@@ -13,6 +13,8 @@
  const pointers=new Map(), controls=['paper-preset','paper-color','grain','grain-size','grain-impact'];
  const tapDuration=300, tapTravel=10;
  const brushDefaults={pencil:14,marker:38,ink:4,crayon:27,water:58,'water-pen':48,eraser:36};
+ const blendLabels={normal:'普通',multiply:'乗算',overlay:'オーバーレイ',glow:'発光'};
+ let thumbnailTimer;
  const status=value=>{$('status').textContent=value;};
  const warm=()=>{if(!drawing.stroke)S.warm(tool,color);};
  const taskError=error=>{
@@ -58,7 +60,15 @@
    wetTimer=0;
    const now=performance.now();
    // Pen input takes priority over the next small diffusion step.
-   if(!busy&&now-lastInput>=28){if(drawing.wetPulse(now,9))changed();historyUI();}
+   if(!busy&&now-lastInput>=28){
+    if(drawing.wetPulse(now,9)){
+     changed();
+     if($('layer-dialog').open&&!thumbnailTimer)thumbnailTimer=setTimeout(()=>{
+      thumbnailTimer=0;if($('layer-dialog').open)paintLayerThumbnails();
+     },150);
+    }
+    historyUI();
+   }
    scheduleWet();
   },drawing.wetField.painted.size?24:72);
  }
@@ -73,13 +83,30 @@
  function layersUI(){
   const rows=drawing.layers.map((layer,i)=>{
    const cell=document.createElement('div');cell.className='layer-row';const b=document.createElement('button');
-   b.textContent=layer.name;b.setAttribute('aria-pressed',String(drawing.active===i));
+   const thumb=S.canvas(52,38);thumb.className='layer-thumb';thumb.dataset.layerIndex=i;thumb.setAttribute('aria-hidden','true');
+   const name=document.createElement('span');name.className='layer-name';name.textContent=layer.name;
+   const blend=document.createElement('small');blend.textContent=blendLabels[layer.blend];
+   b.type='button';b.append(thumb,name,blend);b.setAttribute('aria-pressed',String(drawing.active===i));
    b.onclick=()=>{if(drawing.active!==i)dryMedia();drawing.active=i;layersUI();changed();};cell.append(b);return cell;
   });
   $('layer-list').replaceChildren(...rows.reverse());
-  $('layer-opacity').value=Math.round(drawing.layers[drawing.active].opacity*100);
+  const active=drawing.layers[drawing.active];
+  $('layer-opacity').value=Math.round(active.opacity*100);
+  $('layer-blend').value=active.blend;
+  $('layer-up').disabled=drawing.active===drawing.layers.length-1;
+  $('layer-down').disabled=drawing.active===0;
   $('layer-remove').disabled=drawing.layers.length===1;
   $('layer-add').disabled=drawing.layers.length>=S.limits.layers||!S.validSize(drawing.width,drawing.height,drawing.layers.length+1);
+  if($('layer-dialog').open)paintLayerThumbnails();
+ }
+ function paintLayerThumbnails(){
+  for(const thumb of $('layer-list').querySelectorAll('canvas')){
+   const {image}=drawing.layers[Number(thumb.dataset.layerIndex)];
+   const scale=Math.min(thumb.width/image.width,thumb.height/image.height);
+   const w=image.width*scale,h=image.height*scale,ctx=thumb.getContext('2d');
+   ctx.clearRect(0,0,thumb.width,thumb.height);
+   ctx.drawImage(image,(thumb.width-w)/2,(thumb.height-h)/2,w,h);
+  }
  }
  function view(){
   const r=stage.getBoundingClientRect();
@@ -243,7 +270,10 @@
  for(const key of ['opacity','size','hardness','pencil-tip','nib','wet','pigment','water-paint','pencil-pressure','touch-draw','stabilize'])$(key).oninput=()=>{toolUI();changed();};
  $('ink-nib').onchange=()=>{$('size').value=$('ink-nib').value;toolUI();changed();};
  for(const [button,id] of [['files','file-dialog'],['export','export-dialog'],['paper-settings','paper-dialog'],['layers','layer-dialog'],['brush-settings','brush-dialog']]){
-  $(button).onclick=()=>{if(!busy&&!booting){$(id).querySelector('.dialog-status').textContent='';$(id).showModal();}};
+  $(button).onclick=()=>{if(!busy&&!booting){
+   $(id).querySelector('.dialog-status').textContent='';$(id).showModal();
+   if(id==='layer-dialog')paintLayerThumbnails();
+  }};
  }
  for(const x of document.querySelectorAll('[data-close]'))x.onclick=()=>x.closest('dialog').close();
  for(const [id,p] of Object.entries(S.papers))$('paper-preset').add(new Option(p[0],id));
@@ -253,6 +283,19 @@
  $('texture-clear').onclick=()=>{texture=null;applyPaper(drawing.paper.settings);};
  $('layer-add').onclick=()=>{try{dryMedia();drawing.addLayer('レイヤー '+(drawing.layers.length+1));layersUI();changed();}catch(error){taskError(error);}};
  $('layer-opacity').oninput=()=>{drawing.layers[drawing.active].opacity=Number($('layer-opacity').value)/100;drawing.paint();changed();};
+ $('layer-blend').onchange=()=>{
+  const value=$('layer-blend').value;
+  if(!Object.hasOwn(S.blends,value))return;
+  drawing.layers[drawing.active].blend=value;drawing.paint();layersUI();changed();
+ };
+ function moveLayer(offset){
+  const from=drawing.active,to=from+offset;
+  if(drawing.stroke||to<0||to>=drawing.layers.length)return;
+  [drawing.layers[from],drawing.layers[to]]=[drawing.layers[to],drawing.layers[from]];
+  drawing.active=to;drawing.paint();layersUI();changed();
+ }
+ $('layer-up').onclick=()=>moveLayer(1);
+ $('layer-down').onclick=()=>moveLayer(-1);
  $('layer-remove').onclick=()=>{
   if(drawing.layers.length<2||!confirm('選択中のレイヤーを削除しますか？'))return;
   dryMedia();
@@ -319,7 +362,7 @@
    settings:{tool,color,size:Number($('size').value),opacity:Number($('opacity').value),hardness:$('hardness').value,pencilTip:$('pencil-tip').value,
     nib:$('nib').value,wet:Number($('wet').value),pigment:Number($('pigment').value),waterPaint:$('water-paint').value,pencilPressure:Number($('pencil-pressure').value),touchDraw:$('touch-draw').checked,
     stabilize:$('stabilize').checked},
-   layers:drawing.layers.map(l=>({name:l.name,opacity:l.opacity,image:l.image}))};
+   layers:drawing.layers.map(l=>({name:l.name,opacity:l.opacity,blend:l.blend,image:l.image}))};
  }
  async function encode(continueSaving=()=>true){
   const record=snapshot();
@@ -347,7 +390,8 @@
    const img=await imageFrom(await imageBlob(l.image));
    if(img.width!==raw.width||img.height!==raw.height)throw Error('レイヤーの寸法が一致しません。');
    const layer=drawing.layer(typeof l.name==='string'?l.name.slice(0,40):'レイヤー '+(i+1),raw.width,raw.height);
-   layer.opacity=cap(l.opacity,0,1,1);layer.image.getContext('2d').drawImage(img,0,0);layers.push(layer);
+   layer.opacity=cap(l.opacity,0,1,1);layer.blend=Object.hasOwn(S.blends,l.blend)?l.blend:'normal';
+   layer.image.getContext('2d').drawImage(img,0,0);layers.push(layer);
   }
   const nextTexture=raw.texture?await textureFrom(await imageBlob(raw.texture)):null;
   const p=raw.paper||{},preset=Object.hasOwn(S.papers,p.preset)?p.preset:'sketch',fallback=S.paperPreset(preset);

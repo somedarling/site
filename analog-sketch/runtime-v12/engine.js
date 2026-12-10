@@ -6,6 +6,7 @@ const Sketch = (() => {
   medium:['水彩紙・中目','#f9f3e4',43,7,72], rough:['水彩紙・粗目','#f9f0dc',52,11,83]
  };
  const modes={pencil:'鉛筆',marker:'マーカー',ink:'ミリペン',crayon:'クレヨン',water:'水彩','water-pen':'水筆',eraser:'消しゴム'};
+ const blends={normal:'source-over',multiply:'multiply',overlay:'overlay',glow:'lighter'};
  const limits={pixels:8_500_000,layerPixels:12_500_000,edge:4400,layers:6,history:32*1024*1024};
  const wetKind=tool=>tool==='marker'?'marker':tool==='water'||tool==='water-pen'?'water':null;
  const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
@@ -81,7 +82,7 @@ const Sketch = (() => {
    this.overlay=canvas(w,h);this.undo=[];this.redo=[];this.stroke=null;this.wetField=null;this.wetJournal=null;
    this.paper.paint(this.paperCanvas);this.paint();
   }
-  layer(name,w=this.width,h=this.height){return {name,opacity:1,image:canvas(w,h)};}
+  layer(name,w=this.width,h=this.height){return {name,opacity:1,blend:'normal',image:canvas(w,h)};}
   addLayer(name){
    if(this.layers.length>=limits.layers||!validSize(this.width,this.height,this.layers.length+1))throw Error('この用紙で追加できるレイヤー数の上限です。');
    this.layers.push(this.layer(name));this.active=this.layers.length-1;return this.layers.at(-1);
@@ -92,14 +93,36 @@ const Sketch = (() => {
    if(w<=0||h<=0)return;
    ctx.clearRect(x,y,w,h);
    for(const [i,layer] of this.layers.entries()){
+    const blending=blends[layer.blend]||blends.normal;
+    const preview=this.stroke&&i===this.active&&this.stroke.tool!=='eraser'&&!this.stroke.kind;
+    ctx.globalCompositeOperation=blending;
     ctx.globalAlpha=layer.opacity;
-    ctx.drawImage(layer.image,x,y,w,h,x,y,w,h);
-    if(this.stroke && this.stroke.tool!=='eraser' && !this.stroke.kind && i===this.active){
-     ctx.globalAlpha=this.stroke.opacity*layer.opacity;
-     this.compositeStroke(ctx,x,y,w,h);
+    if(preview&&(blending!==blends.normal||layer.opacity!==1)){
+     this.compositeLayerPreview(ctx,layer,x,y,r,b);
+    }else{
+     ctx.drawImage(layer.image,x,y,w,h,x,y,w,h);
+     if(preview){
+      ctx.globalAlpha=this.stroke.opacity;
+      this.compositeStroke(ctx,x,y,w,h);
+     }
     }
    }
-   ctx.globalAlpha=1;
+   ctx.globalAlpha=1;ctx.globalCompositeOperation=blends.normal;
+  }
+  compositeLayerPreview(target,layer,x,y,r,b){
+   // Blend the layer and its live stroke together, using only a fixed-size tile.
+   const size=256;
+   this.previewTile??=canvas(size,size);
+   const tile=this.previewTile,ctx=tile.getContext('2d');
+   for(let v=y;v<b;v+=size)for(let u=x;u<r;u+=size){
+    const w=Math.min(size,r-u),h=Math.min(size,b-v);
+    ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;
+    ctx.clearRect(0,0,w,h);
+    ctx.drawImage(layer.image,u,v,w,h,0,0,w,h);
+    ctx.setTransform(1,0,0,1,-u,-v);ctx.globalAlpha=this.stroke.opacity;
+    this.compositeStroke(ctx,u,v,w,h);
+    target.drawImage(tile,0,0,w,h,u,v,w,h);
+   }
   }
   compositeStroke(ctx,x,y,w,h){
    if(this.stroke.tool==='pencil')GraphiteTransfer.transfer(ctx,this.overlay,this.paper,this.stroke,x,y,w,h);
@@ -313,12 +336,13 @@ const Sketch = (() => {
   }
   output(withPaper){
    const c=canvas(this.width,this.height),x=c.getContext('2d');if(withPaper)this.paper.paint(c);
-   for(const layer of this.layers){x.globalAlpha=layer.opacity;x.drawImage(layer.image,0,0);}
-   x.globalAlpha=1;return c;
+   this.paint();
+   x.drawImage(this.art,0,0);
+   return c;
   }
  }
  const warm=(tool,color)=>{
   if(tool==='crayon')for(let i=0;i<4;i++)crayonStamp(color,i);
  };
- return {Drawing,papers,modes,limits,canvas,clamp,paperPreset,validSize,warm,mergeBounds:united};
+ return {Drawing,papers,modes,blends,limits,canvas,clamp,paperPreset,validSize,warm,mergeBounds:united};
 })();
