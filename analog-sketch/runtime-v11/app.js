@@ -343,7 +343,7 @@
   $('pencil-tip').value=b.pencilTip==='side'?'side':'point';
   $('water-paint').value=['smooth','granulating'].includes(b.waterPaint)?b.waterPaint:'auto';
   $('nib').value=b.nib==='chisel'?'chisel':'brush';$('touch-draw').checked=b.touchDraw!==false;
-  $('stabilize').checked=b.stabilize===true;
+  $('stabilize').checked=b.stabilize!==false;
   projectUI();
  }
  onFile('open-file',async file=>{
