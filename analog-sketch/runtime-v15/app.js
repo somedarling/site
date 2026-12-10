@@ -13,6 +13,7 @@
  const pointers=new Map(), controls=['paper-preset','paper-color','grain','grain-size','grain-impact'];
  const tapDuration=300, tapTravel=10;
  const brushDefaults={pencil:14,marker:38,ink:4,crayon:27,brush:32,water:58,'water-pen':48,eraser:36};
+ let toolSizes={...brushDefaults};
  const brushInputs={'brush-ink':80,'brush-water':32,'brush-load':74,'brush-softness':62};
  const inkPresets=[100,80,45,22];
  const brushKey=id=>id.replace(/-([a-z])/g,(_,letter)=>letter.toUpperCase());
@@ -114,6 +115,8 @@
   for(const id of ['wet','pigment','pencil-pressure','marker-mix','water-mix',...Object.keys(brushInputs)])$(id+'-value').textContent=$(id).value+'%';
   const ink=Number($('brush-ink').value);
   $('brush-preset').value=inkPresets.includes(ink)?String(ink):'custom';
+  const penWidth=toolSizes.ink;
+  $('ink-nib').value=[2,4,6].includes(penWidth)?String(penWidth):'custom';
   $('size-value').textContent=$('size').value+' px';$('opacity-value').textContent=$('opacity').value+'%';
  }
  function layersUI(){
@@ -299,7 +302,7 @@
   }
  });
  for(const b of $('brushes').children)b.onclick=()=>{
-  tool=b.dataset.brush;$('size').value=brushDefaults[tool];toolUI();changed();
+  tool=b.dataset.brush;$('size').value=toolSizes[tool];toolUI();changed();
  };
  $('color').onclick=()=>openColor(false);
  $('edit-palette').onclick=()=>openColor(true);
@@ -309,12 +312,16 @@
   palette.push(color);paletteUI();persistPalette();changed();
  };
  $('pick').onclick=()=>{picking=!checked($('pick'));$('pick').setAttribute('aria-pressed',String(picking));};
- for(const key of ['opacity','size','hardness','pencil-tip','nib','wet','pigment','water-paint','pencil-pressure','touch-draw','stabilize','brush-two-tone','marker-mix','water-mix',...Object.keys(brushInputs)])$(key).oninput=()=>{toolUI();changed();};
+ for(const key of ['opacity','hardness','pencil-tip','nib','wet','pigment','water-paint','pencil-pressure','touch-draw','stabilize','brush-two-tone','marker-mix','water-mix',...Object.keys(brushInputs)])$(key).oninput=()=>{toolUI();changed();};
  $('brush-preset').onchange=()=>{
   if($('brush-preset').value==='custom')return;
   $('brush-ink').value=$('brush-preset').value;toolUI();changed();
  };
- $('ink-nib').onchange=()=>{$('size').value=$('ink-nib').value;toolUI();changed();};
+ function setToolSize(value){
+  toolSizes[tool]=Number(value);$('size').value=value;toolUI();changed();
+ }
+ $('size').oninput=()=>setToolSize($('size').value);
+ $('ink-nib').onchange=()=>{if(tool==='ink'&&$('ink-nib').value!=='custom')setToolSize($('ink-nib').value);};
  for(const [button,id] of [['files','file-dialog'],['export','export-dialog'],['paper-settings','paper-dialog'],['layers','layer-dialog'],['brush-settings','brush-dialog']]){
   $(button).onclick=()=>{if(!busy&&!booting){
    $(id).querySelector('.dialog-status').textContent='';$(id).showModal();
@@ -405,7 +412,7 @@
   const p=drawing.paper.settings;
   return {format:'kami-sketch',version:1,width:drawing.width,height:drawing.height,dpi,mm:[...mm],active:drawing.active,
    paper:{...p},texture:texture?.blob||null,palette:[...palette],
-   settings:{tool,color,size:Number($('size').value),opacity:Number($('opacity').value),hardness:$('hardness').value,pencilTip:$('pencil-tip').value,
+   settings:{tool,color,size:toolSizes[tool],toolSizes:{...toolSizes},opacity:Number($('opacity').value),hardness:$('hardness').value,pencilTip:$('pencil-tip').value,
     nib:$('nib').value,wet:Number($('wet').value),pigment:Number($('pigment').value),waterPaint:$('water-paint').value,pencilPressure:Number($('pencil-pressure').value),touchDraw:$('touch-draw').checked,
     stabilize:$('stabilize').checked,markerMix:Number($('marker-mix').value),waterMix:Number($('water-mix').value),...inkSettings()},
    layers:drawing.layers.map(l=>({name:l.name,opacity:l.opacity,blend:l.blend,image:l.image}))};
@@ -448,7 +455,11 @@
   palette=savedPalette(raw.palette);
   if(!palette.length)palette=[...defaults];
   const b=raw.settings||{};tool=Object.hasOwn(S.modes,b.tool)?b.tool:'pencil';color=hex.test(b.color)?b.color:palette[0];
-  $('size').value=cap(b.size,1,180,brushDefaults[tool]);$('opacity').value=cap(b.opacity,5,100,90);
+  toolSizes=Object.fromEntries(Object.entries(brushDefaults).map(([name,width])=>{
+   const fallback=name===tool?cap(b.size,1,180,width):width;
+   return [name,Math.round(cap(b.toolSizes?.[name],1,180,fallback))];
+  }));
+  $('size').value=toolSizes[tool];$('opacity').value=cap(b.opacity,5,100,90);
   $('wet').value=cap(b.wet,0,100,56);$('pigment').value=cap(b.pigment,0,100,66);$('pencil-pressure').value=cap(b.pencilPressure,0,100,65);$('hardness').value=['HB','2B','4B'].includes(b.hardness)?b.hardness:'2B';
   $('pencil-tip').value=b.pencilTip==='side'?'side':'point';
   $('water-paint').value=['smooth','granulating'].includes(b.waterPaint)?b.waterPaint:'auto';
@@ -543,7 +554,7 @@
  if(trial){
   tool='water';color='#326b9e';dpi=254;mm=[90,62];
   palette=[color,'#b96f80','#c9a655','#56887c',...defaults].slice(0,16);
-  $('size').value=brushDefaults.water;$('wet').value=78;
+  $('size').value=toolSizes.water;$('wet').value=78;
   $('trial-tip').hidden=false;$('trial-link').textContent='作品へ戻る';
   $('trial-link').href=location.pathname;$('trial-link').removeAttribute('target');
   $('trial-clear').hidden=false;

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f4f1e8"><title>紙と画材</title>
-<link rel="apple-touch-icon" href="./icon-192.png"><link rel="manifest" href="./manifest.webmanifest"><link rel="stylesheet" href="./runtime-v14/style.css">
-<script defer src="./runtime-v14/water.js"></script><script defer src="./runtime-v14/graphite.js"></script><script defer src="./runtime-v14/dry-media.js"></script><script defer src="./runtime-v14/engine.js"></script><script defer src="./runtime-v14/color-picker.js"></script><script defer src="./runtime-v14/app.js"></script>
+<link rel="apple-touch-icon" href="./icon-192.png"><link rel="manifest" href="./manifest.webmanifest"><link rel="stylesheet" href="./runtime-v15/style.css">
+<script defer src="./runtime-v15/water.js"></script><script defer src="./runtime-v15/graphite.js"></script><script defer src="./runtime-v15/dry-media.js"></script><script defer src="./runtime-v15/engine.js"></script><script defer src="./runtime-v15/color-picker.js"></script><script defer src="./runtime-v15/app.js"></script>
 </head>
 <body>
 <header>
@@ -63,7 +63,7 @@
  <label data-option="pencil">芯の当て方<select id="pencil-tip"><option value="point">先端</option><option value="side">寝かせる</option></select></label>
  <label data-option="marker">ニブ<select id="nib"><option value="brush">ブラシ</option><option value="chisel">太い平ニブ</option></select></label>
  <label data-option="marker">混色の強さ<input id="marker-mix" type="range" min="0" max="100" value="60"><output id="marker-mix-value">60%</output></label>
- <label data-option="ink">ペン先<select id="ink-nib"><option value="2">0.1 mm</option><option value="4" selected>0.3 mm</option><option value="6">0.5 mm</option></select></label>
+ <label data-option="ink">ペン先<select id="ink-nib"><option value="2">0.1 mm</option><option value="4" selected>0.3 mm</option><option value="6">0.5 mm</option><option value="custom" disabled>任意の太さ</option></select></label>
  <label data-option="pencil">筆圧なしの濃度<input id="pencil-pressure" type="range" min="0" max="100" value="65"><output id="pencil-pressure-value">65%</output></label>
  <label data-option="water water-pen">水分量<input id="wet" type="range" min="0" max="100" value="56"><output id="wet-value">56%</output></label>
  <label data-option="water">絵の具の濃度<input id="pigment" type="range" min="0" max="100" value="66"><output id="pigment-value">66%</output></label>
