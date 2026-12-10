@@ -5,18 +5,20 @@
  const drawing=new S.Drawing($('art'),$('paper'));
  const defaults=['#342c29','#765849','#ac6669','#c78f78','#d0ac70','#738264','#527d77','#59758e','#79748b','#a18597','#b9ad98','#fff8e9'];
  const sizes={free:['任意のサイズ',140,100],square:['正方形',120,120],postcard:['葉書',100,148],a6:['A6',105,148],b6:['B6（JIS）',128,182],a5:['A5',148,210],a4:['A4',210,297]};
- const notes={pencil:'細かな黒鉛が紙に重なります。面を薄く塗るときは「寝かせる」を選べます。',marker:'ゆっくり引くと濃く、速く引くと淡くなります。乾いた紙ではインクが繊維に吸われ、濡れたうちに重ねると境界がなじみます。',ink:'ペン先の太さ表示は描き分けの目安です。「太さ」で細かく変えられます。',crayon:'筆圧を弱めると紙の色が粒の間からのぞきます。',water:'乾いた紙では輪郭が残り、水筆で先に濡らすと色が水に沿って広がります。乾いてからも下の色が透けます。「絵の具の性質」で紙に残る粒を選べます。','water-pen':'乾きかけの色に水を足すと、顔料が外へ動いて縁に集まります。白紙の先濡らしや、乾いた色にも使えます。',eraser:'選択中のレイヤーから消します。'};
+ const notes={pencil:'細かな黒鉛が紙に重なります。面を薄く塗るときは「寝かせる」を選べます。',marker:'ゆっくり引くと濃く、速く引くと淡くなります。乾いた紙ではインクが繊維に吸われ、濡れたうちに重ねると境界がなじみます。',ink:'ペン先の太さ表示は描き分けの目安です。「太さ」で細かく変えられます。',crayon:'軽く塗ると紙目が残り、強く塗ると蝋の層が重なります。下の色を押しながら塗ると少し引きずります。',brush:'筆圧で穂先が開きます。水分を増やすと紙に滲み、含みを減らすと筆割れやかすれが早く現れます。',water:'乾いた紙では輪郭が残り、水筆で先に濡らすと色が水に沿って広がります。乾いてからも下の色が透けます。「絵の具の性質」で紙に残る粒を選べます。','water-pen':'乾きかけの色に水を足すと、顔料が外へ動いて縁に集まります。白紙の先濡らしや、乾いた色にも使えます。',eraser:'選択中のレイヤーから消します。'};
  let palette=[...defaults],tool='pencil',color=palette[0],texture=null;
  let dpi=254,mm=[140,100],camera={x:0,y:0,zoom:1,angle:0},frame={w:1,h:1},cursor=null,gesture=null,penSeen=0,picking=false,pan=false;
  let booting=true,busy=false,dirty=false,saveTimer,wetTimer,saving=null,storage,version=0,storedRevision=0;
  let lastInput=-Infinity;
  const pointers=new Map(), controls=['paper-preset','paper-color','grain','grain-size','grain-impact'];
  const tapDuration=300, tapTravel=10;
- const brushDefaults={pencil:14,marker:38,ink:4,crayon:27,water:58,'water-pen':48,eraser:36};
+ const brushDefaults={pencil:14,marker:38,ink:4,crayon:27,brush:32,water:58,'water-pen':48,eraser:36};
+ const brushInputs={'brush-ink':80,'brush-water':32,'brush-load':74,'brush-softness':62};
+ const inkPresets=[100,80,45,22];
+ const brushKey=id=>id.replace(/-([a-z])/g,(_,letter)=>letter.toUpperCase());
  const blendLabels={normal:'普通',multiply:'乗算',overlay:'オーバーレイ',glow:'発光'};
  let thumbnailTimer;
  const status=value=>{$('status').textContent=value;};
- const warm=()=>{if(!drawing.stroke)S.warm(tool,color);};
  const taskError=error=>{
   const message=error.message||'処理できませんでした。';
   status(message);
@@ -34,7 +36,7 @@
   $('paper-name').textContent=S.papers[p.preset][0];$('texture-clear').disabled=!texture;
  }
  function applyPaper(settings){
-  dryMedia();drawing.paper.set(settings,texture?.image||null);paperUI();setTimeout(warm,0);changed();
+  dryMedia();drawing.paper.set(settings,texture?.image||null);paperUI();changed();
  }
  function paletteButtons(container,isSelected,select){
   container.replaceChildren(...palette.map((value,index)=>{
@@ -50,7 +52,7 @@
   $('color').querySelector('.color-chip').style.backgroundColor=color;
   $('color').setAttribute('aria-label','描画色を選ぶ '+color);
  }
- function chooseColor(value){color=value;paletteUI();setTimeout(warm,0);changed();}
+ function chooseColor(value){color=value;paletteUI();changed();}
  let editSlot=null;
  const colorDialog=$('color-dialog');
  const picker=new SketchColorPicker(colorDialog,value=>{
@@ -109,7 +111,9 @@
   for(const button of $('brushes').children)button.setAttribute('aria-pressed',String(button.dataset.brush===tool));
   for(const field of document.querySelectorAll('[data-option]'))field.hidden=!field.dataset.option.split(' ').includes(tool);
   $('brush-title').textContent=S.modes[tool]+'の設定';$('brush-note').textContent=notes[tool];
-  for(const id of ['wet','pigment','pencil-pressure'])$(id+'-value').textContent=$(id).value+'%';
+  for(const id of ['wet','pigment','pencil-pressure','marker-mix','water-mix',...Object.keys(brushInputs)])$(id+'-value').textContent=$(id).value+'%';
+  const ink=Number($('brush-ink').value);
+  $('brush-preset').value=inkPresets.includes(ink)?String(ink):'custom';
   $('size-value').textContent=$('size').value+' px';$('opacity-value').textContent=$('opacity').value+'%';
  }
  function layersUI(){
@@ -189,8 +193,13 @@
   if(drawing.finish(commit)){changed();if(drawing.historySkipped)status('広い描画のため、この線は履歴に残りません。');}
   historyUI();scheduleWet();
  }
+ function inkSettings(){
+  return {...Object.fromEntries(Object.keys(brushInputs).map(id=>[brushKey(id),Number($(id).value)])),
+   brushTwoTone:$('brush-two-tone').checked};
+ }
  function brushSettings(){
   return {tool,color,size:Number($('size').value),opacity:Number($('opacity').value)/100,
+   ...(tool==='brush'?inkSettings():{}),mixStrength:Number($(tool==='marker'?'marker-mix':'water-mix').value),
    hardness:$('hardness').value,pencilTip:$('pencil-tip').value,nib:$('nib').value,wet:Number($('wet').value),pigment:Number($('pigment').value),waterPaint:$('water-paint').value};
  }
  stage.addEventListener('pointerdown',event=>{
@@ -290,7 +299,7 @@
   }
  });
  for(const b of $('brushes').children)b.onclick=()=>{
-  tool=b.dataset.brush;$('size').value=brushDefaults[tool];toolUI();setTimeout(warm,0);changed();
+  tool=b.dataset.brush;$('size').value=brushDefaults[tool];toolUI();changed();
  };
  $('color').onclick=()=>openColor(false);
  $('edit-palette').onclick=()=>openColor(true);
@@ -300,7 +309,11 @@
   palette.push(color);paletteUI();persistPalette();changed();
  };
  $('pick').onclick=()=>{picking=!checked($('pick'));$('pick').setAttribute('aria-pressed',String(picking));};
- for(const key of ['opacity','size','hardness','pencil-tip','nib','wet','pigment','water-paint','pencil-pressure','touch-draw','stabilize'])$(key).oninput=()=>{toolUI();changed();};
+ for(const key of ['opacity','size','hardness','pencil-tip','nib','wet','pigment','water-paint','pencil-pressure','touch-draw','stabilize','brush-two-tone','marker-mix','water-mix',...Object.keys(brushInputs)])$(key).oninput=()=>{toolUI();changed();};
+ $('brush-preset').onchange=()=>{
+  if($('brush-preset').value==='custom')return;
+  $('brush-ink').value=$('brush-preset').value;toolUI();changed();
+ };
  $('ink-nib').onchange=()=>{$('size').value=$('ink-nib').value;toolUI();changed();};
  for(const [button,id] of [['files','file-dialog'],['export','export-dialog'],['paper-settings','paper-dialog'],['layers','layer-dialog'],['brush-settings','brush-dialog']]){
   $(button).onclick=()=>{if(!busy&&!booting){
@@ -394,7 +407,7 @@
    paper:{...p},texture:texture?.blob||null,palette:[...palette],
    settings:{tool,color,size:Number($('size').value),opacity:Number($('opacity').value),hardness:$('hardness').value,pencilTip:$('pencil-tip').value,
     nib:$('nib').value,wet:Number($('wet').value),pigment:Number($('pigment').value),waterPaint:$('water-paint').value,pencilPressure:Number($('pencil-pressure').value),touchDraw:$('touch-draw').checked,
-    stabilize:$('stabilize').checked},
+    stabilize:$('stabilize').checked,markerMix:Number($('marker-mix').value),waterMix:Number($('water-mix').value),...inkSettings()},
    layers:drawing.layers.map(l=>({name:l.name,opacity:l.opacity,blend:l.blend,image:l.image}))};
  }
  async function encode(continueSaving=()=>true){
@@ -441,6 +454,9 @@
   $('water-paint').value=['smooth','granulating'].includes(b.waterPaint)?b.waterPaint:'auto';
   $('nib').value=b.nib==='chisel'?'chisel':'brush';$('touch-draw').checked=b.touchDraw!==false;
   $('stabilize').checked=b.stabilize!==false;
+  $('marker-mix').value=cap(b.markerMix,0,100,60);$('water-mix').value=cap(b.waterMix,0,100,60);
+  for(const [id,value] of Object.entries(brushInputs))$(id).value=cap(b[brushKey(id)],0,100,value);
+  $('brush-two-tone').checked=b.brushTwoTone===true;
   projectUI();
  }
  onFile('open-file',async file=>{
@@ -550,7 +566,7 @@
    }
   }
   catch{status('自動保存データを開けませんでした。');}
-  finally{booting=false;setTimeout(warm,0);}
+  finally{booting=false;}
  })();
  if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
 })();

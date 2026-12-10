@@ -6,11 +6,11 @@ const WetField=(()=>{
  const edges=[[1,0],[-1,0],[0,1],[0,-1]];
  const flows=[...edges.map(([x,y])=>[x,y,1]),[1,1,.34],[1,-1,.34],[-1,1,.34],[-1,-1,.34]];
  const absorption=channel=>-Math.log(.022+.978*(channel/255)**1.43);
- const absorbency={smooth:.78,news:1.34,sketch:1.11,fine:.96,medium:.92,rough:.88};
+ const absorbency={smooth:.78,news:1.34,sketch:1.11,fine:.96,medium:.92,rough:.88,washi:1.26};
  // Fine staining pigments leave a smooth wash. Mineral and earth pigments
  // leave more sediment. Store the trait with each pigment charge so it can mix.
  const pigments={smooth:.07,granulating:.85};
- const paletteSediment={'#6d4132':.54,'#3f667e':.58,'#62618c':.66,'#bab6a7':.42,'#285eaa':.57};
+ const paletteSediment={'#6d4132':.54,'#765849':.54,'#3f667e':.58,'#59758e':.58,'#62618c':.66,'#79748b':.66,'#bab6a7':.42,'#b9ad98':.42,'#285eaa':.57};
  const granulation=(color,paint)=>pigments[paint]??paletteSediment[color.toLowerCase()]??.13;
  // Two low-frequency capillary variations stay anchored to the paper.
  // They change transport and uptake, independent of pigment granulation.
@@ -20,12 +20,24 @@ const WetField=(()=>{
   const u=x/scale-a,v=y/scale-b;
   return (pore(a,b)*(1-u)+pore(a+1,b)*u)*(1-v)+(pore(a,b+1)*(1-u)+pore(a+1,b+1)*u)*v;
  }
- const reflectance=channel=>(channel/255)**2;
+ const scatteringFloor=.68;
+ const pigmentDensity=channel=>-Math.log(scatteringFloor+(1-scatteringFloor)*(channel/255)**2);
  const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+ function remobilize(data,offset,fraction,grains){
+  for(let k=0;k<4;k++){
+   const amount=data[offset+S+k]*fraction;
+   data[offset+S+k]-=amount;data[offset+M+k]+=amount;
+  }
+  if(grains){
+   const amount=data[offset+SGR]*fraction;
+   data[offset+SGR]-=amount;data[offset+MG]+=amount;
+  }
+ }
  class Field{
   constructor(board,layer,tool,size){
    this.board=board;this.layer=layer;this.ctx=layer.image.getContext('2d');
    this.marker=tool==='marker';
+   this.mixStrength=.6;
    this.absorbency=absorbency[board.paper.settings.preset]??1;
    const large=board.width*board.height>4e6;
    this.stride=this.marker?(size<=8?1:size<=20?2:large?4:3):(large?6:size<58?3:4);this.span=side*this.stride;
@@ -108,12 +120,16 @@ const WetField=(()=>{
     // A solvent-filled underlayer takes up less new dye. The remaining
     // dye is carried across the wet join by the transport step.
     const wetJoin=alreadyWet*t.underlay[i];
-    const amount=p.load*cover*s.opacity*(.81+.34*pressure)*shoulder*uptake*(1-.49*wetJoin);
+    const amount=p.load*cover*s.opacity*(.81+.34*pressure)*shoulder*uptake*(1-(.32+.26*this.mixStrength)*wetJoin);
     const added=amount-t.dose[i];
     if(added<.003)continue;
     t.dose[i]=amount;
     const solvent=clamp((.30+amount*.83)*cover/(this.absorbency*(1+.24*wick)),0,1.34);
     d[o+W]=Math.max(d[o+W],solvent)+added*.11+wetJoin*added*.27;
+    if(wetJoin>.025&&d[o+S]>.01&&this.mixStrength>0){
+     const release=clamp(added*wetJoin*(.62+wick)*this.mixStrength,0,.16);
+     remobilize(d,o,release,false);
+    }
     // Some of a fresh mark soaks into the fibers immediately. In a
     // wet overlap more of the new dye is available to move with solvent.
     const fixed=added*clamp(.24+.76*wick-.42*alreadyWet,0,.58),mobile=added-fixed;
@@ -127,7 +143,7 @@ const WetField=(()=>{
    const wet=(s.wet??56)/100,waterOnly=s.tool==='water-pen',r=Math.max(this.stride*.9,s.size*(.29+.23*wet)*(.65+.35*p.p));
    const px=p.x/this.stride,py=p.y/this.stride;
    const sediment=s.sediment??=(waterOnly?.13:granulation(s.color,s.waterPaint));
-   const [red,green,blue]=s.waterRGB||=(s.color.slice(1).match(/../g).map(x=>reflectance(parseInt(x,16))));
+   const [red,green,blue]=s.waterRGB||=(s.color.slice(1).match(/../g).map(x=>pigmentDensity(parseInt(x,16))));
    const edge=Math.min(.36,this.stride/r*.85);
    const cutoff=(waterOnly?1.34:1.17)+edge,reach=Math.ceil(r*cutoff/this.stride);
    for(let y=Math.floor(py)-reach;y<=py+reach;y++)for(let x=Math.floor(px)-reach;x<=px+reach;x++){
@@ -160,7 +176,7 @@ const WetField=(()=>{
      if(sample[i+3]>0&&lifted>0){
       const mass=-Math.log(1-Math.min(.96,sample[i+3]/255))*.78*lifted;
       d[o+L]+=lifted;
-      d[o+M]+=mass;d[o+R]+=mass*reflectance(sample[i]);d[o+G]+=mass*reflectance(sample[i+1]);d[o+B]+=mass*reflectance(sample[i+2]);
+      d[o+M]+=mass;d[o+R]+=mass*pigmentDensity(sample[i]);d[o+G]+=mass*pigmentDensity(sample[i+1]);d[o+B]+=mass*pigmentDensity(sample[i+2]);
       d[o+MG]+=mass*sediment;
      }
      // New water dislodges more pigment from a wash that has started to set.
@@ -169,11 +185,7 @@ const WetField=(()=>{
      const pulse=damp*wet*fall*(.88+.63*channel);
      if(extra>.005&&initial>.055)d[o+F]=Math.max(d[o+F],pulse*1.42);
      const mobile=d[o+S]*fall*(.10+.34*wet+.30*pulse);
-     if(mobile){
-      const fraction=mobile/d[o+S];
-      for(let k=0;k<4;k++){const amount=d[o+S+k]*fraction;d[o+S+k]-=amount;d[o+M+k]+=amount;}
-      const grains=d[o+SGR]*fraction;d[o+SGR]-=grains;d[o+MG]+=grains;
-     }
+     if(mobile)remobilize(d,o,mobile/d[o+S],true);
     }else{
      const amount=((s.pigment??66)/100)*s.opacity*(.69+.47*p.p)*fall*(1-.46*wet)*(1-wet*.23*wick);
      const added=Math.max(0,amount-t.dose[i]);
@@ -181,7 +193,11 @@ const WetField=(()=>{
       t.dose[i]=amount;
       // Relatively dry fibers take up part of the pigment at contact. On
       // damp paper the same pigment remains mobile in the surrounding water.
-      const pinned=(1-prewet)*(.79-.68*wet),mobile=added*(1-pinned),fixed=added-mobile;
+      const lift=clamp(added*wet*prewet*(.42+.75*wick)*this.mixStrength,0,.13);
+      if(lift>.001&&d[o+S]>.01)remobilize(d,o,lift,true);
+      const anchoring=clamp((.59-tooth)*.42-wick*.09,0,.13);
+      const pinned=clamp((1-prewet)*(.79-.68*wet)+anchoring*prewet,0,1);
+      const mobile=added*(1-pinned),fixed=added-mobile;
       d[o+M]+=mobile;d[o+R]+=mobile*red;d[o+G]+=mobile*green;d[o+B]+=mobile*blue;d[o+MG]+=mobile*sediment;
       d[o+S]+=fixed;d[o+SR]+=fixed*red;d[o+SG]+=fixed*green;d[o+SB]+=fixed*blue;d[o+SGR]+=fixed*sediment;
      }
@@ -193,6 +209,7 @@ const WetField=(()=>{
   step(force=false){
    if(!this.running)return false;
    const marker=this.marker,absorb=this.absorbency,neighbors=marker?edges.length:flows.length;
+   const mixing=this.mixStrength;
    const donors=[...this.active];
    const working=new Set(donors);
    if(!force)for(const t of donors)for(const [dx,dy] of edges){
@@ -234,8 +251,8 @@ const WetField=(()=>{
       // Dye still moves where two ink passes meet, while the solvent can
       // move further than the color at the edge of a single stroke.
       const inkNearby=marker&&n.data[q+M]+n.data[q+S]>.022;
-      const motion=marker ? (inkNearby ? flow/w*.23+bridge*.22*weight : flow/w*.075) :
-       Math.min(.17*weight,flow/w*(.53+.63*dryFront+.60*surge)+bridge*.18*weight*fibre+push+dryingEdge);
+      const motion=marker ? (inkNearby ? flow/w*.23+bridge*(.035+.275*mixing)*weight : flow/w*.075) :
+       Math.min(.17*weight,flow/w*(.53+.63*dryFront+.60*surge)+bridge*(.06+.225*mixing)*weight*fibre+push+dryingEdge);
       if(surge>.02&&flow>.002){
        const front=surge*motion*.51;
        t.next[o+F]-=front;n.next[q+F]+=front;
@@ -354,7 +371,14 @@ const WetField=(()=>{
      for(let k=0;k<3;k++)image.data[i+k]=Math.round(255*Math.exp(-(d[o+R+k]+d[o+SR+k])/mass));
      image.data[i+3]=Math.round(255*(1-Math.exp(-d[o+M]*.91-d[o+S]*.98)));
     }else{
-     for(let k=0;k<3;k++)image.data[i+k]=Math.round(255*Math.sqrt(clamp((d[o+R+k]+d[o+SR+k])/mass,0,1)));
+     // Interpolate absorption in the wet pigment. Mix its reflected light with
+     // settled deposits so local pigment islands remain visible as the wash dries.
+     for(let k=0;k<3;k++){
+      const mobile=d[o+M],fixed=d[o+S];
+      const reflected=(mobile>.0001?mobile*Math.exp(-d[o+R+k]/mobile):0)+
+       (fixed>.0001?fixed*Math.exp(-d[o+SR+k]/fixed):0);
+      image.data[i+k]=Math.round(255*Math.sqrt(clamp((reflected/mass-scatteringFloor)/(1-scatteringFloor),0,1)));
+     }
      const valley=.57-paper[o/fields];
      const deposited=d[o+S]*1.02+d[o+SGR]*clamp(valley*1.55,-.28,.34);
      image.data[i+3]=Math.round(255*(1-Math.exp(-d[o+M]*.92-deposited)));

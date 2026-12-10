@@ -30,7 +30,7 @@ function flakeTip(halfX,halfY,index,color,sideContact) {
  const ctx=tip.getContext('2d'), seed=variant+31;
  const rgb=color.slice(1).match(/../g).map(v=>parseInt(v,16)-48);
  const radius=Math.sqrt(halfX*halfY);
- const count=Math.min(3600,Math.max(18,Math.ceil(225*(radius/20)**1.32)));
+ const count=Math.min(3600,Math.max(18,Math.ceil(295*(radius/20)**1.42)));
  const falloff=sideContact?.38:.63;
  for(let j=0;j<count;j++){
   const angle=2*Math.PI*grain(j,3,seed);
@@ -40,11 +40,11 @@ function flakeTip(halfX,halfY,index,color,sideContact) {
   const contact=(1-distance*distance)**falloff;
   const chance=(.30+.84*relief)*(.32+.75*contact)*(1+.31*contact);
   if(grain(j,27,seed)>chance)continue;
-  const size=(rim?.43:.59)+(rim?.45:1.08)*grain(j,41,seed);
+  const size=(rim?.29:.38)+(rim?.38:.75)*grain(j,41,seed);
   const rotation=(grain(j,51,seed)-.5)*2.55;
-  const tone=Math.round(25+relief*43+31*grain(j,60,seed));
+  const tone=Math.round(18+relief*38+27*grain(j,60,seed));
   ctx.fillStyle='rgb('+rgb.map((channel,k)=>Math.max(0,Math.min(255,tone+channel+1-k))).join(',')+')';
-  ctx.globalAlpha=(.35+.52*contact)*(.74+.24*grain(j,71,seed));
+  ctx.globalAlpha=(.38+.53*contact)*(.7+.28*grain(j,71,seed));
   ctx.beginPath();
   for(let k=0;k<6;k++){
    const theta=rotation+k*Math.PI/3;
@@ -72,7 +72,7 @@ function bucket(radius){
 }
 function footprint(s,p,lay){
  const grade=grades[s.hardness]||grades['2B'];
- const point=.122+.171*p, side=.18+.32*p**.77;
+ const point=.107+.156*p**.83, side=.19+.34*p**.77;
  return Math.max(.50,s.size*mix(point,side,lay)*grade.width);
 }
 function paint(ctx,paper,s,x,y,f,tx,ty,direction,first,index){
@@ -88,11 +88,11 @@ function paint(ctx,paper,s,x,y,f,tx,ty,direction,first,index){
  const sx=rx/hx,sy=ry/hy;
  const tooth=paper.tooth(x,y,'pencil');
  const relief=field(x,y,8.3,71);
- const contact=(.21+.79*f**1.27)*(.82+.18*relief);
+ const contact=(.12+.88*f**1.35)*(.84+.16*relief);
  ctx.save();
  ctx.translate(x,y);
  if(angle)ctx.rotate(angle);
- ctx.globalAlpha=clamp(contact*grade.dose*(1-.42*lay)*(.85+.15*tooth),0,1);
+ ctx.globalAlpha=clamp(contact*grade.dose*(1-.47*lay)*(.83+.17*tooth),0,1);
  ctx.drawImage(ink,-ink.width*sx/2,-ink.height*sy/2,ink.width*sx,ink.height*sy);
  ctx.restore();
 }
@@ -102,7 +102,7 @@ function extend(ctx,paper,s,a,b,d){
  const dx=b.x-a.x,dy=b.y-a.y;
  const angle=d?Math.atan2(dy,dx):0;
  const tilted=s.pencilTip==='side'||Math.hypot(a.tx||0,a.ty||0,b.tx||0,b.ty||0)>8;
- const spacing=tilted?Math.min(6.2,Math.max(.69,s.size*.083)):Math.min(3.15,Math.max(.65,s.size*.052));
+ const spacing=tilted?Math.min(5.5,Math.max(.58,s.size*.076)):Math.min(2.85,Math.max(.57,s.size*.047));
  let distance=s.last?s.carry:0;
  while(distance<=d){
   const t=d?distance/d:1,index=s.index++;
@@ -140,7 +140,7 @@ function toothPattern(paper,ctx,sideContact){
   const sheet=(paper.values?.[i]??146)/255;
   const tooth=clamp(fibre+(sheet-.57)*coupling*.43,0,1);
   const contact=clamp((tooth-.19)*1.62,0,1);
-  const fraction=sideContact?.21+.75*contact:.49+.49*contact;
+  const fraction=sideContact?.12+.81*contact:.42+.57*contact;
   pixels.data[i*4+3]=Math.round(255*fraction);
  }
  mask.putImageData(pixels,0,0);

@@ -3,9 +3,10 @@ const Sketch = (() => {
  const papers = {
   smooth:['滑らかな白い紙','#fffdf7',5,2,15], news:['さら紙','#f3efdf',27,3,45],
   sketch:['スケッチブック','#faf5e9',30,4,58], fine:['水彩紙・細目','#faf6e9',36,4,63],
-  medium:['水彩紙・中目','#f9f3e4',43,7,72], rough:['水彩紙・粗目','#f9f0dc',52,11,83]
+  medium:['水彩紙・中目','#f9f3e4',43,7,72], rough:['水彩紙・粗目','#f9f0dc',52,11,83],
+  washi:['和紙','#fbf7e9',29,7,74]
  };
- const modes={pencil:'鉛筆',marker:'マーカー',ink:'ミリペン',crayon:'クレヨン',water:'水彩','water-pen':'水筆',eraser:'消しゴム'};
+ const modes={pencil:'鉛筆',marker:'マーカー',ink:'ミリペン',crayon:'クレヨン',brush:'筆',water:'水彩','water-pen':'水筆',eraser:'消しゴム'};
  const blends={normal:'source-over',multiply:'multiply',overlay:'overlay',glow:'lighter'};
  const limits={pixels:8_500_000,layerPixels:12_500_000,edge:4400,layers:6,history:32*1024*1024};
  const wetKind=tool=>tool==='marker'?'marker':tool==='water'||tool==='water-pen'?'water':null;
@@ -38,6 +39,7 @@ const Sketch = (() => {
     let v=.55*noise(z/settings.size,y/settings.size,7)+.28*noise(z/(settings.size*.47),y/(settings.size*.47),19)+.17*seed(z,y,11);
     if(style==='news')v=.65*v+.35*noise(z/(settings.size*2),y/1.5,37);
     if(style==='rough')v=Math.pow(v,1.25);
+    if(style==='washi')v=mix(v,noise(z/12,y/2,57),.44);
     if(source)v=mix(.55,(source[j]*.2126+source[j+1]*.7152+source[j+2]*.0722)/255,source[j+3]/255);
     this.values[i]=Math.round(v*255);
     const t=v-.51, shade=t<0?39:255;
@@ -49,29 +51,13 @@ const Sketch = (() => {
    if(!this.values||!this.settings.impact)return 1;
    const n=((Math.floor(y)%160+160)%160)*160+(Math.floor(x)%160+160)%160;
    const v=this.values[n]/255, influence=this.settings.impact*this.settings.grain/10000;
-   const weight={pencil:1.6,crayon:2.1,water:.75,marker:.2,ink:.15}[tool]||0;
+   const weight={pencil:1.6,crayon:2.1,water:.75,marker:.2,ink:.15,brush:1.13}[tool]||0;
    return clamp(1-(1-v)*influence*weight,.16,1.05);
   }
   paint(c){
    const x=c.getContext('2d');x.fillStyle=this.settings.color;x.fillRect(0,0,c.width,c.height);
    if(this.values&&this.settings.grain){x.fillStyle=x.createPattern(this.tile,'repeat');x.fillRect(0,0,c.width,c.height);}
   }
- }
- const textures=new Map();
- function crayonStamp(color,variant){
-  const key=color+variant;
-  if(textures.has(key))return textures.get(key);
-  const n=40,c=canvas(n,n),x=c.getContext('2d'),pix=x.createImageData(n,n);
-  const rgb=color.slice(1).match(/../g).map(v=>parseInt(v,16));
-  for(let py=0,i=0;py<n;py++)for(let px=0;px<n;px++,i+=4){
-   const a=(px+.5)*2/n-1,b=(py+.5)*2/n-1,d=Math.hypot(a,b);
-   const broad=noise(px/6,py/6,13+variant),fine=seed(px,py,variant+40);
-   const edge=clamp((.95-d+(broad-.5)*.15)*7,0,1);
-   const alpha=edge*(fine> .42+(1-broad)*.20?.9:.055)*(.45+.5*broad);
-   pix.data[i]=rgb[0];pix.data[i+1]=rgb[1];pix.data[i+2]=rgb[2];pix.data[i+3]=Math.round(255*clamp(alpha,0,1));
-  }
-  x.putImageData(pix,0,0);textures.set(key,c);if(textures.size>84)textures.delete(textures.keys().next().value);
-  return c;
  }
  class Drawing {
   constructor(art,paperCanvas){this.art=art;this.paperCanvas=paperCanvas;this.paper=new Paper(paperCanvas);this.layers=[];this.stroke=null;this.wetField=null;this.wetJournal=null;this.undo=[];this.redo=[];}
@@ -198,6 +184,8 @@ const Sketch = (() => {
   moveWet(s,point,render){
    const marker=s.kind==='marker',layer=this.layers[this.active];
    if(!this.wetField)this.wetField=new WetField(this,layer,s.tool,s.size);
+   const mixing=clamp((s.mixStrength??60)/100,0,1);
+   this.wetField.mixStrength=mixing;
    const a=s.last||point,dx=point.x-a.x,dy=point.y-a.y,d=Math.hypot(dx,dy);
    let load;
    if(marker){
@@ -220,6 +208,7 @@ const Sketch = (() => {
      // Settle the earlier area when a stroke exceeds the active tile budget.
      this.wetField.step(true);this.wetField.render();
      this.wetField=new WetField(this,layer,s.tool,s.size);
+     this.wetField.mixStrength=mixing;
     }
     if(marker)this.wetField.seedMarker(s,{...p,load,angle:s.angle});
     else this.wetField.seed(s,p);
@@ -262,22 +251,10 @@ const Sketch = (() => {
     ctx.lineWidth=line;ctx.lineCap='round';ctx.lineJoin='round';ctx.beginPath();
     if(d){ctx.moveTo(a.x,a.y);ctx.lineTo(point.x,point.y);ctx.stroke();}
     else{ctx.arc(point.x,point.y,line/2,0,Math.PI*2);ctx.fill();}
-   }else{
-    const step=Math.max(1.25,width*.17);
-    let v=s.last?s.carry:0;
-    while(v<=d){
-     const t=d?v/d:1,p=mix(a.p,point.p,t),x=mix(a.x,point.x,t),y=mix(a.y,point.y,t);
-     const j=s.index++,tooth=this.paper.tooth(x,y,tool);
-     if(seed(j,3,31)<.53+.44*p*tooth){
-      const radius=width*(.31+.22*p),alpha=.32+.55*p;
-      ctx.globalAlpha=clamp(alpha*tooth,0,1);
-      const tile=crayonStamp(s.color,j%4);
-      ctx.save();ctx.translate(x,y);
-      ctx.drawImage(tile,-radius,-radius,radius*2,radius*2);ctx.restore();
-     }
-     v+=step;
-    }
-    s.carry=v-d;
+   }else if(tool==='crayon'){
+    DryMedia.wax(ctx,this.paper,this.layers[this.active].image.getContext('2d'),s,a,point,d);
+   }else if(tool==='brush'){
+    DryMedia.brush(ctx,this.paper,s,a,point,d);
    }
    ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
    s.last=point;s.dirty=united(s.dirty,area);
@@ -341,8 +318,5 @@ const Sketch = (() => {
    return c;
   }
  }
- const warm=(tool,color)=>{
-  if(tool==='crayon')for(let i=0;i<4;i++)crayonStamp(color,i);
- };
- return {Drawing,papers,modes,blends,limits,canvas,clamp,paperPreset,validSize,warm,mergeBounds:united};
+ return {Drawing,papers,modes,blends,limits,canvas,clamp,paperPreset,validSize,mergeBounds:united};
 })();
