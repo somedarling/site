@@ -11,6 +11,7 @@
  let booting=true,busy=false,dirty=false,saveTimer,wetTimer,saving=null,storage,version=0,storedRevision=0;
  let lastInput=-Infinity;
  const pointers=new Map(), controls=['paper-preset','paper-color','grain','grain-size','grain-impact'];
+ const tapDuration=300, tapTravel=10;
  const brushDefaults={pencil:14,marker:38,ink:4,crayon:27,water:58,'water-pen':48,eraser:36};
  const status=value=>{$('status').textContent=value;};
  const warm=()=>{if(!drawing.stroke)S.warm(tool,color);};
@@ -121,6 +122,7 @@
   return point;
  }
  const coordinates=e=>({x:e.clientX,y:e.clientY});
+ const withinTap=(pointer,event)=>Math.hypot(event.clientX-pointer.originX,event.clientY-pointer.originY)<=tapTravel;
  function pair(){
   const [a,b]=[...pointers.values()];return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(8,Math.hypot(b.x-a.x,b.y-a.y)),a:Math.atan2(b.y-a.y,b.x-a.x)};
  }
@@ -139,9 +141,14 @@
   if(event.pointerType==='pen'&&cursor?.type==='touch'){stopStroke(false);cursor=null;pointers.clear();gesture=null;}
   if(cursor&&event.pointerType!=='touch')return;
   event.preventDefault();stage.setPointerCapture(event.pointerId);
-  pointers.set(event.pointerId,coordinates(event));
+  pointers.set(event.pointerId,{...coordinates(event),originX:event.clientX,originY:event.clientY,
+   downAt:event.timeStamp,type:event.pointerType,moved:false});
   if(pointers.size>=2){
-   if(pointers.size===2){stopStroke(false);cursor=null;gesture={start:pair(),camera:{...camera}};}
+   if(pointers.size===2){
+    const [a,b]=pointers.values();
+    const tapStart=!gesture&&a.type==='touch'&&b.type==='touch'&&!a.moved&&b.downAt-a.downAt<=tapDuration?a.downAt:null;
+    stopStroke(false);cursor=null;gesture={start:pair(),camera:{...camera},tapStart};
+   }else if(gesture)gesture.tapStart=null;
    return;
   }
   const point=toPaper(event);
@@ -160,8 +167,14 @@
   }
  });
  stage.addEventListener('pointermove',event=>{
-  if(!pointers.has(event.pointerId))return;
-  pointers.set(event.pointerId,coordinates(event));
+  const pointer=pointers.get(event.pointerId);
+  if(!pointer)return;
+  pointer.x=event.clientX;pointer.y=event.clientY;
+  pointer.moved||=!withinTap(pointer,event);
+  if(gesture?.tapStart!=null){
+   if(pointer.moved||event.timeStamp-gesture.tapStart>tapDuration)gesture.tapStart=null;
+   else return;
+  }
   if(gesture&&pointers.size>=2){
    const p=pair(),g=gesture.start,r=stage.getBoundingClientRect(),z=S.clamp(gesture.camera.zoom*p.d/g.d,.2,12);
    const turn=p.a-g.a,rx=g.x-r.left-r.width/2-gesture.camera.x,ry=g.y-r.top-r.height/2-gesture.camera.y;
@@ -181,7 +194,10 @@
   drawing.wetField?.render(7);
  });
  for(const type of ['pointerup','pointercancel','lostpointercapture'])stage.addEventListener(type,event=>{
+  const pointer=pointers.get(event.pointerId);
   if(!pointers.delete(event.pointerId))return;
+  if(gesture?.tapStart!=null&&
+     (type!=='pointerup'||!withinTap(pointer,event)||event.timeStamp-gesture.tapStart>tapDuration))gesture.tapStart=null;
   if(cursor?.id===event.pointerId){
    if(event.pointerType==='pen')penSeen=performance.now();
    if(type==='pointerup'&&drawing.stroke){
@@ -190,7 +206,11 @@
    }
    cursor=null;stopStroke(type!=='pointercancel');if(dirty)changed();
   }
-  if(pointers.size<2)gesture=null;
+  if(!pointers.size){
+   const tapped=gesture?.tapStart!=null;
+   gesture=null;
+   if(tapped)history(true);
+  }
  });
  function zoom(factor){camera.zoom=S.clamp(camera.zoom*factor,.2,12);view();}
  stage.addEventListener('wheel',event=>{
