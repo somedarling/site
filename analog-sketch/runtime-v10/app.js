@@ -101,6 +101,25 @@
    time:event.timeStamp,p:event.pointerType==='pen'&&event.pressure>0?event.pressure:tool==='pencil'?Number($('pencil-pressure').value)/100:.65,tx:event.tiltX||0,ty:event.tiltY||0};
  }
  const inside=p=>p.x>=0&&p.y>=0&&p.x<drawing.width&&p.y<drawing.height;
+ function stabilizePoint(point){
+  if(!cursor.stabilize)return point;
+  const last=cursor.filtered;
+  if(!inside(point)){
+   cursor.filtered=null;
+   return point;
+  }
+  if(last){
+   const dx=point.x-last.x,dy=point.y-last.y;
+   // Measure the lag on screen so zoom and print resolution do not change the feel.
+   const distance=Math.hypot(dx,dy)*frame.w*camera.zoom/drawing.width;
+   const elapsed=Math.max(0,point.time-last.time);
+   const follow=S.clamp(Math.max(1-Math.exp(-elapsed/29),distance/9),.32,1);
+   point.x=last.x+dx*follow;
+   point.y=last.y+dy*follow;
+  }
+  cursor.filtered=point;
+  return point;
+ }
  const coordinates=e=>({x:e.clientX,y:e.clientY});
  function pair(){
   const [a,b]=[...pointers.values()];return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(8,Math.hypot(b.x-a.x,b.y-a.y)),a:Math.atan2(b.y-a.y,b.x-a.x)};
@@ -135,7 +154,9 @@
   if(pan||event.pointerType==='touch'&&!$('touch-draw').checked){
    cursor={id:event.pointerId,type:event.pointerType,pan:true,point:coordinates(event),camera:{...camera}};
   }else if(inside(point)){
-   clearTimeout(saveTimer);lastInput=performance.now();cursor={id:event.pointerId,type:event.pointerType};drawing.begin(brushSettings(),point);historyUI();scheduleWet();
+   clearTimeout(saveTimer);lastInput=performance.now();
+   cursor={id:event.pointerId,type:event.pointerType,stabilize:$('stabilize').checked,filtered:point};
+   drawing.begin(brushSettings(),point);historyUI();scheduleWet();
   }
  });
  stage.addEventListener('pointermove',event=>{
@@ -155,7 +176,7 @@
   lastInput=performance.now();
   const points=event.getCoalescedEvents?.();
   let dirtyRect;
-  for(const e of points?.length?points:[event])dirtyRect=S.mergeBounds(dirtyRect,drawing.append(toPaper(e),false));
+  for(const e of points?.length?points:[event])dirtyRect=S.mergeBounds(dirtyRect,drawing.append(stabilizePoint(toPaper(e)),false));
   if(dirtyRect)drawing.paint(dirtyRect);
   drawing.wetField?.render(7);
  });
@@ -199,7 +220,7 @@
   palette.push(color);paletteUI();changed();
  };
  $('pick').onclick=()=>{picking=!checked($('pick'));$('pick').setAttribute('aria-pressed',String(picking));};
- for(const key of ['opacity','size','hardness','pencil-tip','nib','wet','pigment','water-paint','pencil-pressure','touch-draw'])$(key).oninput=()=>{toolUI();changed();};
+ for(const key of ['opacity','size','hardness','pencil-tip','nib','wet','pigment','water-paint','pencil-pressure','touch-draw','stabilize'])$(key).oninput=()=>{toolUI();changed();};
  $('ink-nib').onchange=()=>{$('size').value=$('ink-nib').value;toolUI();changed();};
  for(const [button,id] of [['files','file-dialog'],['export','export-dialog'],['paper-settings','paper-dialog'],['layers','layer-dialog'],['brush-settings','brush-dialog']]){
   $(button).onclick=()=>{if(!busy&&!booting){$(id).querySelector('.dialog-status').textContent='';$(id).showModal();}};
@@ -276,7 +297,8 @@
   return {format:'kami-sketch',version:1,width:drawing.width,height:drawing.height,dpi,mm:[...mm],active:drawing.active,
    paper:{...p},texture:texture?.blob||null,palette:[...palette],
    settings:{tool,color,size:Number($('size').value),opacity:Number($('opacity').value),hardness:$('hardness').value,pencilTip:$('pencil-tip').value,
-    nib:$('nib').value,wet:Number($('wet').value),pigment:Number($('pigment').value),waterPaint:$('water-paint').value,pencilPressure:Number($('pencil-pressure').value),touchDraw:$('touch-draw').checked},
+    nib:$('nib').value,wet:Number($('wet').value),pigment:Number($('pigment').value),waterPaint:$('water-paint').value,pencilPressure:Number($('pencil-pressure').value),touchDraw:$('touch-draw').checked,
+    stabilize:$('stabilize').checked},
    layers:drawing.layers.map(l=>({name:l.name,opacity:l.opacity,image:l.image}))};
  }
  async function encode(continueSaving=()=>true){
@@ -321,6 +343,7 @@
   $('pencil-tip').value=b.pencilTip==='side'?'side':'point';
   $('water-paint').value=['smooth','granulating'].includes(b.waterPaint)?b.waterPaint:'auto';
   $('nib').value=b.nib==='chisel'?'chisel':'brush';$('touch-draw').checked=b.touchDraw!==false;
+  $('stabilize').checked=b.stabilize===true;
   projectUI();
  }
  onFile('open-file',async file=>{

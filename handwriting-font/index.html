@@ -6,9 +6,9 @@
 <meta name="color-scheme" content="light">
 <title>文字工房 — 手書きフォント制作</title>
 <link rel="stylesheet" href="style.css?v=14">
-<script defer src="engine.bundle.js?v=20"></script>
+<script defer src="engine.bundle.js?v=21"></script>
 <script defer src="character-sets.js?v=6"></script>
-<script defer src="app.js?v=20"></script>
+<script defer src="app.js?v=21"></script>
 </head>
 <body>
 <noscript><p>この画面では文字工房を実行できません。Safariなどのブラウザで公開ページを開いてください。 <a href="https://somedarling.github.io/site/handwriting-font/">文字工房の公開ページ</a></p></noscript>
@@ -48,8 +48,8 @@
     <div class="paper"><div class="guides" id="guide-layer" aria-hidden="true"><i class="center-x"></i><i class="center-y"></i></div><canvas id="ink" width="768" height="768" aria-label="文字を直接描くキャンバス"></canvas></div>
     <p class="help" id="drawing-hint">正方形の内側に描けます。</p><p class="help" id="legacy-view" hidden>元の余白と位置を保つため、字形全体を表示しています。この枠の端まで描けます。</p>
    </div><div class="options">
-    <label class="slider">ペン・鉛筆の太さ <output id="width-value"></output><input type="range" id="width" min="6" max="100" step="1"></label>
-    <label class="slider">消しゴムの太さ <output id="eraserWidth-value"></output><input type="range" id="eraserWidth" min="6" max="100" step="1"></label>
+    <label class="slider">描画ツールの太さ <output id="width-value" for="width"></output><input type="range" id="width" min="6" max="100" step="1"></label>
+    <label class="slider" id="pencil-density-control" hidden>鉛筆の濃さ <output id="pencilDensity-value" for="pencilDensity"></output><input type="range" id="pencilDensity" min="60" max="180" step="5" value="100"></label>
     <label class="check"><input id="pressure" type="checkbox"> 筆圧を使う</label>
     <label class="check"><input id="stabilize" type="checkbox" aria-describedby="stabilize-help"> 手ぶれ補正</label>
     <span id="stabilize-help" hidden>筆圧をオフにしても手ぶれ補正を使えます。</span>

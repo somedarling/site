@@ -363,11 +363,13 @@ $('remove-extra').onclick = () => {
  project = {...project, extra: project.extra.filter(char => char !== character)};
  displayLibrary(); refreshEditor(); changed();
 };
+const formatToolValue = (key, value) => key === 'pencilDensity' ? value + '%' : value;
 function showSettings() {
  $('name').value = project.name;
  for (const key of ['guides', 'pressure', 'stabilize']) $(key).checked = project.settings[key];
- for (const key of ['width','eraserWidth']) {
-  $(key).value = project.settings[key]; $(key+'-value').value = project.settings[key];
+ for (const key of ['width','pencilDensity']) {
+  $(key).value = project.settings[key];
+  $(key+'-value').value = formatToolValue(key, project.settings[key]);
  }
 }
 function updateName() {
@@ -377,19 +379,20 @@ function updateName() {
  if (name !== project.name) { project = {...project, name}; changed(); schedulePreview(); }
 }
 $('name').addEventListener('change', updateName);
-for (const key of ['guides','pressure','stabilize','width','eraserWidth']) {
- const numeric = key === 'width' || key === 'eraserWidth';
+for (const key of ['guides','pressure','stabilize','width','pencilDensity']) {
+ const numeric = key === 'width' || key === 'pencilDensity';
  $(key).addEventListener(numeric ? 'input' : 'change', () => {
   if (!ready) return;
   const value = numeric ? Number($(key).value) : $(key).checked;
   project = {...project, settings: {...project.settings, [key]: value}};
-  if (numeric) $(key+'-value').value = value;
+  if (numeric) $(key+'-value').value = formatToolValue(key, value);
   $('guide-layer').hidden = !project.settings.guides;
   changed();
  });
 }
 for (const id of ['pen', 'pencil', 'eraser']) $(id).onclick = () => {
  tool = id;
+ $('pencil-density-control').hidden = tool !== 'pencil';
  for (const candidate of ['pen', 'pencil', 'eraser']) $(candidate).setAttribute('aria-pressed', candidate === id);
 };
 const flakeStyle = 6;
@@ -456,7 +459,7 @@ function renderInk(target,current,image) {
  if (image) target.drawImage(image,0,0,H.SIZE,H.SIZE);
  for (const line of current.strokes) H.withDrawingClip(target,line.bounded,() => {
   let previous;
-  const pencilPath=line.graphite ? H.graphitePath(line.graphiteStyle) : null;
+  const pencilPath=line.graphite ? H.graphitePath(line.graphiteStyle,line.pencilDensity) : null;
   for (let i = 0; i < H.pointCount(line.points); i++) {
    const point = H.pointAt(line.points,i);
    drawPart(line,point,previous,target,pencilPath);
@@ -674,7 +677,7 @@ function appendPoint(point) {
  if (!stroke.points) {
   if (stroke.segments.length >= stroke.segmentLimit) return;
   stroke.points = [];
-  stroke.pencilPath = stroke.graphite ? H.graphitePath(flakeStyle) : null;
+  stroke.pencilPath = stroke.graphite ? H.graphitePath(flakeStyle,stroke.pencilDensity) : null;
   stroke.segments.push(stroke.points);
  }
  stroke.points.push(point);
@@ -725,7 +728,7 @@ canvas.addEventListener('pointerdown', event => {
  pausePreview();
  stroke = {
   ...frame, id:event.pointerId, points:null, segments:[], lastPressure:100, graphite:tool==='pencil',
-  tool, width: project.settings[tool === 'eraser' ? 'eraserWidth' : 'width'], pressure: project.settings.pressure,
+  tool, width: project.settings.width, pencilDensity: project.settings.pencilDensity, pressure: project.settings.pressure,
   stabilize: tool !== 'eraser' && project.settings.stabilize, filtered:null,
   remaining, segmentLimit
  };
@@ -755,12 +758,14 @@ function settleDrawing() {
 }
 function finishStroke() {
  if (!stroke) return;
- const {id, tool, width, segments, graphite, inset} = stroke;
+ const {id, tool, width, segments, graphite, pencilDensity, inset} = stroke;
  stroke = null;
  if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
  if (!segments.length) {settleDrawing();return;}
  const current = glyph();
- const added = segments.map(points => ({tool, width, points:H.packPoints(points), ...(inset ? {bounded:true} : {}), ...(graphite ? {graphite:true,graphiteStyle:flakeStyle} : {})}));
+ const pencil = graphite ? {graphite:true, graphiteStyle:flakeStyle} : {};
+ if (graphite && pencilDensity !== 100) pencil.pencilDensity = pencilDensity;
+ const added = segments.map(points => ({tool, width, points:H.packPoints(points), ...(inset ? {bounded:true} : {}), ...pencil}));
  const next = {...current, strokes:[...current.strokes, ...added]};
  if (tool === 'eraser') {
   // A fully erased glyph is unregistered. Undo still holds its former strokes.
@@ -800,7 +805,7 @@ function fontBuild(snapshot, selected, cancelSignal, onProgress) {
   },imageFromStorage);
  }
  return new Promise((resolve, reject) => {
-  const worker = new Worker('font-worker.js?v=20');
+  const worker = new Worker('font-worker.js?v=21');
   const stop = () => { worker.terminate(); cancelSignal?.removeEventListener('abort', abort); };
   const abort = () => { stop(); reject(new DOMException('Aborted', 'AbortError')); };
   if (cancelSignal?.aborted) { abort(); return; }
