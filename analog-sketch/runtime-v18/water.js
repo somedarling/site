@@ -327,7 +327,7 @@ const WetField=(()=>{
    const bands=new Map();
    // The usual one-layer sheet can receive the local pixels directly.
    // Avoid resampling the whole layer canvas just to repaint a wet patch.
-   const front=this.board.layers.length===1&&this.layer.opacity===1?this.board.art.getContext('2d'):null;
+   const front=this.board.layers.length===1&&this.layer.opacity===1&&this.layer.visible!==false?this.board.art.getContext('2d'):null;
    let rendered=0;
    for(const t of tiles){
     if(!this.painted.delete(t))continue;

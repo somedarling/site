@@ -68,7 +68,7 @@ const Sketch = (() => {
    this.overlay=canvas(w,h);this.undo=[];this.redo=[];this.stroke=null;this.wetField=null;this.wetJournal=null;
    this.paper.paint(this.paperCanvas);this.paint();
   }
-  layer(name,w=this.width,h=this.height){return {name,opacity:1,blend:'normal',image:canvas(w,h)};}
+  layer(name,w=this.width,h=this.height){return {name,opacity:1,blend:'normal',visible:true,image:canvas(w,h)};}
   addLayer(name){
    if(this.layers.length>=limits.layers||!validSize(this.width,this.height,this.layers.length+1))throw Error('この用紙で追加できるレイヤー数の上限です。');
    this.layers.push(this.layer(name));this.active=this.layers.length-1;return this.layers.at(-1);
@@ -79,6 +79,7 @@ const Sketch = (() => {
    if(w<=0||h<=0)return;
    ctx.clearRect(x,y,w,h);
    for(const [i,layer] of this.layers.entries()){
+    if(layer.visible===false)continue;
     const blending=blends[layer.blend]||blends.normal;
     const preview=this.stroke&&i===this.active&&this.stroke.tool!=='eraser'&&!this.stroke.kind;
     ctx.globalCompositeOperation=blending;
@@ -230,11 +231,35 @@ const Sketch = (() => {
     ...(kind==='marker'?{hold:0,angle:settings.nib==='chisel'?-.49:0}:{})};
    this.append(point);
   }
+  onPaper(point){
+   return point&&point.x>=0&&point.x<this.width&&point.y>=0&&point.y<this.height;
+  }
+  atPaperEdge(inside,outside){
+   const x=this.width-.0001,y=this.height-.0001;
+   const t=Math.max(0,Math.min(1,
+    outside.x<0?inside.x/(inside.x-outside.x):outside.x>x?(x-inside.x)/(outside.x-inside.x):1,
+    outside.y<0?inside.y/(inside.y-outside.y):outside.y>y?(y-inside.y)/(outside.y-inside.y):1));
+   return {x:clamp(mix(inside.x,outside.x,t),0,x),y:clamp(mix(inside.y,outside.y,t),0,y),
+    p:mix(inside.p,outside.p,t),time:mix(inside.time,outside.time,t),
+    tx:mix(inside.tx||0,outside.tx||0,t),ty:mix(inside.ty||0,outside.ty||0,t)};
+  }
   append(point,render=true){
    const s=this.stroke;if(!s)return;
+   const previous=s.input;
+   s.input=point;
+   // Finish the segment at the paper edge and start a new one on re-entry.
+   // Two outside samples never create a line across the paper.
+   if(!this.onPaper(point)){
+    const area=this.onPaper(previous)?this.appendInside(s,this.atPaperEdge(previous,point),render):undefined;
+    s.last=null;s.carry=0;
+    return area;
+   }
+   const entry=previous&&!this.onPaper(previous)
+    ?this.appendInside(s,this.atPaperEdge(point,previous),render):undefined;
+   return united(entry,this.appendInside(s,point,render));
+  }
+  appendInside(s,point,render){
    const a=s.last||point,d=Math.hypot(point.x-a.x,point.y-a.y);
-   // Ignore a sudden move through the margins. A resumed input starts a new segment.
-   if(point.x<0||point.x>=this.width||point.y<0||point.y>=this.height){s.last=null;s.carry=0;return;}
    const width=s.size,tool=s.tool;
    if(s.kind){this.moveWet(s,point,render);return;}
    const pad=tool==='pencil'?GraphiteTransfer.padding(s,a,point):width*1.65+4;

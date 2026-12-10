@@ -7,11 +7,11 @@
  const sizes={free:['任意のサイズ',140,100],square:['正方形',120,120],postcard:['葉書',100,148],a6:['A6',105,148],b6:['B6（JIS）',128,182],a5:['A5',148,210],a4:['A4',210,297]};
  const notes={pencil:'細かな黒鉛が紙に重なります。面を薄く塗るときは「寝かせる」を選べます。',marker:'ゆっくり引くと濃く、速く引くと淡くなります。乾いた紙ではインクが繊維に吸われ、濡れたうちに重ねると境界がなじみます。',ink:'ペン先の太さ表示は描き分けの目安です。「太さ」で細かく変えられます。',crayon:'軽く塗ると紙目が残り、強く塗ると蝋の層が重なります。下の色を押しながら塗ると少し引きずります。',brush:'筆圧で穂先が開きます。水分を増やすと紙に滲み、含みを減らすと筆割れやかすれが早く現れます。',water:'乾いた紙では輪郭が残り、水筆で先に濡らすと色が水に沿って広がります。乾いてからも下の色が透けます。「絵の具の性質」で紙に残る粒を選べます。','water-pen':'乾きかけの色に水を足すと、顔料が外へ動いて縁に集まります。白紙の先濡らしや、乾いた色にも使えます。',eraser:'選択中のレイヤーから消します。'};
  let palette=[...defaults],tool='pencil',color=palette[0],texture=null;
- let dpi=254,mm=[140,100],camera={x:0,y:0,zoom:1,angle:0},frame={w:1,h:1},cursor=null,gesture=null,penSeen=0,picking=false,pan=false;
+ let dpi=254,mm=[140,100],camera={x:0,y:0,zoom:1,angle:0},frame={w:1,h:1},cursor=null,gesture=null,penSeen=-Infinity,picking=false,pan=false;
  let booting=true,busy=false,dirty=false,saveTimer,wetTimer,saving=null,storage,version=0,storedRevision=0;
  let lastInput=-Infinity;
  const pointers=new Map(), controls=['paper-preset','paper-color','grain','grain-size','grain-impact'];
- const tapDuration=300, tapTravel=10;
+ const tapDuration=300, tapTravel=10, palmDelay=650;
  const brushDefaults={pencil:14,marker:38,ink:4,crayon:27,brush:32,water:58,'water-pen':48,eraser:36};
  let toolSizes={...brushDefaults};
  const brushInputs={'brush-ink':80,'brush-water':32,'brush-load':74,'brush-softness':62};
@@ -126,7 +126,21 @@
    const name=document.createElement('span');name.className='layer-name';name.textContent=layer.name;
    const blend=document.createElement('small');blend.textContent=blendLabels[layer.blend];
    b.type='button';b.append(thumb,name,blend);b.setAttribute('aria-pressed',String(drawing.active===i));
-   b.onclick=()=>{if(drawing.active!==i)dryMedia();drawing.active=i;layersUI();changed();};cell.append(b);return cell;
+   b.onclick=()=>{if(drawing.active!==i)dryMedia();drawing.active=i;layersUI();changed();};
+   const visibility=document.createElement('button');
+   visibility.type='button';visibility.className='layer-visibility';
+   visibility.setAttribute('aria-label',layer.name+'の表示');
+   const showState=()=>{
+    visibility.textContent=layer.visible?'表示':'非表示';
+    visibility.setAttribute('aria-pressed',String(layer.visible));
+    cell.classList.toggle('layer-hidden',!layer.visible);
+   };
+   showState();
+   visibility.onclick=()=>{
+    if(busy||drawing.stroke)return;
+    layer.visible=!layer.visible;showState();drawing.paint();changed();
+   };
+   cell.append(b,visibility);return cell;
   });
   $('layer-list').replaceChildren(...rows.reverse());
   const active=drawing.layers[drawing.active];
@@ -165,7 +179,9 @@
   const x=event.clientX-r.left-r.width/2-camera.x,y=event.clientY-r.top-r.height/2-camera.y;
   return {x:((x*c+y*s)/(frame.w*camera.zoom)+.5)*drawing.width,
    y:((-x*s+y*c)/(frame.h*camera.zoom)+.5)*drawing.height,
-   time:event.timeStamp,p:event.pointerType==='pen'&&event.pressure>0?event.pressure:tool==='pencil'?Number($('pencil-pressure').value)/100:.65,tx:event.tiltX||0,ty:event.tiltY||0};
+   time:event.timeStamp,p:(cursor?.type??event.pointerType)==='pen'&&event.pressure>0?event.pressure:
+    cursor?.type==='pen'?cursor.pressure:tool==='pencil'?Number($('pencil-pressure').value)/100:.65,
+   tx:event.tiltX||0,ty:event.tiltY||0};
  }
  const inside=p=>p.x>=0&&p.y>=0&&p.x<drawing.width&&p.y<drawing.height;
  function stabilizePoint(point){
@@ -205,21 +221,49 @@
    ...(tool==='brush'?inkSettings():{}),mixStrength:Number($(tool==='marker'?'marker-mix':'water-mix').value),
    hardness:$('hardness').value,pencilTip:$('pencil-tip').value,nib:$('nib').value,wet:Number($('wet').value),pigment:Number($('pigment').value),waterPaint:$('water-paint').value};
  }
+ const onDrawingSurface=event=>event.target?.nodeType&&stage.contains(event.target)&&!event.target.closest?.('.view-tools');
+ function blockDrawingDefault(event){if(onDrawingSurface(event))event.preventDefault();}
+ for(const type of ['contextmenu','selectstart','dragstart','touchstart','touchmove','gesturestart','gesturechange','gestureend']){
+  stage.addEventListener(type,blockDrawingDefault,{passive:false});
+ }
+ function capture(id){
+  // The window listeners are the fallback if capture is unsupported or temporarily lost.
+  try{if(!stage.hasPointerCapture?.(id))stage.setPointerCapture?.(id);}catch{}
+ }
+ function release(id){
+  try{if(stage.hasPointerCapture?.(id))stage.releasePointerCapture?.(id);}catch{}
+ }
+ function resetInput(commit){
+  const ids=[...pointers.keys()];
+  pointers.clear();cursor=null;gesture=null;
+  for(const id of ids)release(id);
+  if(drawing.stroke)stopStroke(commit);
+  else if(dirty)changed();
+ }
  stage.addEventListener('pointerdown',event=>{
-  if(booting||busy||event.target.closest('.view-tools')||event.button!==0)return;
-  if(event.pointerType==='touch'&&(cursor?.type==='pen'||performance.now()-penSeen<650&&penSeen))return;
-  if(event.pointerType==='pen')penSeen=performance.now();
-  if(event.pointerType==='pen'&&cursor?.type==='touch'){stopStroke(false);cursor=null;pointers.clear();gesture=null;}
-  if(cursor&&event.pointerType!=='touch')return;
-  event.preventDefault();stage.setPointerCapture(event.pointerId);
-  pointers.set(event.pointerId,{...coordinates(event),originX:event.clientX,originY:event.clientY,
-   downAt:event.timeStamp,type:event.pointerType,moved:false});
-  if(pointers.size>=2){
-   if(pointers.size===2){
-    const [a,b]=pointers.values();
-    const tapStart=!gesture&&a.type==='touch'&&b.type==='touch'&&!a.moved&&b.downAt-a.downAt<=tapDuration?a.downAt:null;
-    stopStroke(false);cursor=null;gesture={start:pair(),camera:{...camera},tapStart};
-   }else if(gesture)gesture.tapStart=null;
+  if(booting||busy||!onDrawingSurface(event))return;
+  const {pointerType:type,pointerId:id}=event;
+  const pen=type==='pen',touch=type==='touch';
+  if(event.button!==0&&!(pen&&(event.buttons&1)))return;
+  if(touch&&(cursor?.type==='pen'||performance.now()-penSeen<palmDelay)){
+   event.preventDefault();return;
+  }
+  if(pen)penSeen=performance.now();
+  if(pointers.has(id))return;
+  if(pen&&[...pointers.values()].some(pointer=>pointer.type==='touch'))resetInput(false);
+  if(pointers.size&&(!touch||[...pointers.values()].some(pointer=>pointer.type!=='touch')))return;
+  event.preventDefault();
+  if(pointers.size===2){
+   if(gesture)gesture.tapStart=null;
+   return;
+  }
+  pointers.set(id,{...coordinates(event),originX:event.clientX,originY:event.clientY,
+   downAt:event.timeStamp,type,moved:false});
+  capture(id);
+  if(pointers.size===2){
+   const [a,b]=pointers.values();
+   const tapStart=!gesture&&!a.moved&&b.downAt-a.downAt<=tapDuration?a.downAt:null;
+   stopStroke(false);cursor=null;gesture={start:pair(),camera:{...camera},tapStart};
    return;
   }
   const point=toPaper(event);
@@ -229,24 +273,67 @@
    const swatch='#'+[0,1,2].map(i=>Math.round((art[i]*art[3]+base[i]*(255-art[3]))/255).toString(16).padStart(2,'0')).join('');
    chooseColor(swatch);picking=false;$('pick').setAttribute('aria-pressed','false');return;
   }
-  if(pan||event.pointerType==='touch'&&!$('touch-draw').checked){
-   cursor={id:event.pointerId,type:event.pointerType,pan:true,point:coordinates(event),camera:{...camera}};
+  if(pan||touch&&!$('touch-draw').checked){
+   cursor={id,type,pan:true,point:coordinates(event),camera:{...camera}};
   }else if(inside(point)){
+   if(!drawing.layers[drawing.active].visible){
+    status('非表示のレイヤーです。表示に切り替えると描けます。');return;
+   }
    clearTimeout(saveTimer);lastInput=performance.now();
-   cursor={id:event.pointerId,type:event.pointerType,stabilize:$('stabilize').checked,filtered:point};
+   cursor={id,type,stabilize:$('stabilize').checked,filtered:point,pressure:point.p,lastSample:point};
    drawing.begin(brushSettings(),point);historyUI();scheduleWet();
   }
  });
- stage.addEventListener('pointermove',event=>{
+ function sameSample(a,b){
+  return a.time===b.time&&a.x===b.x&&a.y===b.y&&a.p===b.p&&a.tx===b.tx&&a.ty===b.ty;
+ }
+ function finishPointer(event,cancelled=false){
   const pointer=pointers.get(event.pointerId);
   if(!pointer)return;
+  // A button change on the barrel is not the end of tip contact.
+  if(!cancelled&&pointer.type==='pen'&&((event.buttons&1)||event.button>0&&event.pressure>0))return;
+  pointers.delete(event.pointerId);release(event.pointerId);
+  if(gesture?.tapStart!=null&&
+     (cancelled||!withinTap(pointer,event)||event.timeStamp-gesture.tapStart>tapDuration))gesture.tapStart=null;
+  if(cursor?.id===event.pointerId){
+   if(pointer.type==='pen')penSeen=performance.now();
+   if(!cancelled&&drawing.stroke){
+    const point=toPaper(event),last=drawing.stroke.input;
+    if(last&&Math.hypot(last.x-point.x,last.y-point.y)>.5){
+     point.p=cursor.pressure;drawing.append(point);
+    }
+   }
+   cursor=null;
+   // Keep visible pen and mouse ink if the browser ends their contact prematurely.
+   stopStroke(!cancelled||pointer.type!=='touch');
+   if(dirty)changed();
+  }
+  if(!pointers.size){
+   const tapped=gesture?.tapStart!=null;
+   gesture=null;
+   if(tapped)history(true);
+  }
+ }
+ window.addEventListener('pointermove',event=>{
+  const pointer=pointers.get(event.pointerId);
+  if(pointer?.type==='pen'||event.pointerType==='pen'&&onDrawingSurface(event))penSeen=performance.now();
+  if(!pointer)return;
+  if(event.buttons===0&&pointer.type==='mouse'){
+   finishPointer(event,true);return;
+  }
+  if(pointer.type==='pen'&&event.buttons===0&&event.pressure===0){
+   pointer.hoverSince??=event.timeStamp;
+   if(event.timeStamp-pointer.hoverSince>80)finishPointer(event,true);
+   return;
+  }
+  pointer.hoverSince=null;
   pointer.x=event.clientX;pointer.y=event.clientY;
   pointer.moved||=!withinTap(pointer,event);
   if(gesture?.tapStart!=null){
    if(pointer.moved||event.timeStamp-gesture.tapStart>tapDuration)gesture.tapStart=null;
    else return;
   }
-  if(gesture&&pointers.size>=2){
+  if(gesture&&pointers.size===2){
    const p=pair(),g=gesture.start,r=stage.getBoundingClientRect(),z=S.clamp(gesture.camera.zoom*p.d/g.d,.2,12);
    const turn=p.a-g.a,rx=g.x-r.left-r.width/2-gesture.camera.x,ry=g.y-r.top-r.height/2-gesture.camera.y;
    const c=Math.cos(turn),s=Math.sin(turn),ratio=z/gesture.camera.zoom;
@@ -258,34 +345,28 @@
    camera.x=cursor.camera.x+event.clientX-cursor.point.x;camera.y=cursor.camera.y+event.clientY-cursor.point.y;view();return;
   }
   lastInput=performance.now();
-  const points=event.getCoalescedEvents?.();
+  const coalesced=event.getCoalescedEvents?.()||[];
   let dirtyRect;
-  for(const e of points?.length?points:[event])dirtyRect=S.mergeBounds(dirtyRect,drawing.append(stabilizePoint(toPaper(e)),false));
+  // Some browsers omit the dispatched endpoint from coalesced samples.
+  for(const sample of [...coalesced,event]){
+   const point=toPaper(sample),last=cursor.lastSample;
+   if(point.time<last.time||sameSample(point,last))continue;
+   cursor.lastSample=point;cursor.pressure=point.p;
+   dirtyRect=S.mergeBounds(dirtyRect,drawing.append(stabilizePoint(point),false));
+  }
   if(dirtyRect)drawing.paint(dirtyRect);
   drawing.wetField?.render(7);
+ },true);
+ window.addEventListener('pointerup',event=>finishPointer(event),true);
+ window.addEventListener('pointercancel',event=>finishPointer(event,true),true);
+ stage.addEventListener('lostpointercapture',event=>{
+  if(pointers.has(event.pointerId))capture(event.pointerId);
  });
- for(const type of ['pointerup','pointercancel','lostpointercapture'])stage.addEventListener(type,event=>{
-  const pointer=pointers.get(event.pointerId);
-  if(!pointers.delete(event.pointerId))return;
-  if(gesture?.tapStart!=null&&
-     (type!=='pointerup'||!withinTap(pointer,event)||event.timeStamp-gesture.tapStart>tapDuration))gesture.tapStart=null;
-  if(cursor?.id===event.pointerId){
-   if(event.pointerType==='pen')penSeen=performance.now();
-   if(type==='pointerup'&&drawing.stroke){
-    const p=toPaper(event),last=drawing.stroke.last;
-    if(last&&Math.hypot(last.x-p.x,last.y-p.y)>1){p.p=last.p;drawing.append(p);}
-   }
-   cursor=null;stopStroke(type!=='pointercancel');if(dirty)changed();
-  }
-  if(!pointers.size){
-   const tapped=gesture?.tapStart!=null;
-   gesture=null;
-   if(tapped)history(true);
-  }
- });
+ window.addEventListener('blur',()=>resetInput(true));
+ window.addEventListener('pagehide',()=>{resetInput(true);save();});
  function zoom(factor){camera.zoom=S.clamp(camera.zoom*factor,.2,12);view();}
  stage.addEventListener('wheel',event=>{
-  if(!event.target.closest('.view-tools')){event.preventDefault();zoom(Math.exp(-event.deltaY*.002));}
+  if(onDrawingSurface(event)){event.preventDefault();if(!drawing.stroke)zoom(Math.exp(-event.deltaY*.002));}
  },{passive:false});
  window.addEventListener('resize',view);
  $('minus').onclick=()=>zoom(.8);$('plus').onclick=()=>zoom(1.25);$('fit').onclick=fit;
@@ -415,7 +496,7 @@
    settings:{tool,color,size:toolSizes[tool],toolSizes:{...toolSizes},opacity:Number($('opacity').value),hardness:$('hardness').value,pencilTip:$('pencil-tip').value,
     nib:$('nib').value,wet:Number($('wet').value),pigment:Number($('pigment').value),waterPaint:$('water-paint').value,pencilPressure:Number($('pencil-pressure').value),touchDraw:$('touch-draw').checked,
     stabilize:$('stabilize').checked,markerMix:Number($('marker-mix').value),waterMix:Number($('water-mix').value),...inkSettings()},
-   layers:drawing.layers.map(l=>({name:l.name,opacity:l.opacity,blend:l.blend,image:l.image}))};
+   layers:drawing.layers.map(l=>({name:l.name,opacity:l.opacity,blend:l.blend,visible:l.visible,image:l.image}))};
  }
  async function encode(continueSaving=()=>true){
   const record=snapshot();
@@ -443,7 +524,7 @@
    const img=await imageFrom(await imageBlob(l.image));
    if(img.width!==raw.width||img.height!==raw.height)throw Error('レイヤーの寸法が一致しません。');
    const layer=drawing.layer(typeof l.name==='string'?l.name.slice(0,40):'レイヤー '+(i+1),raw.width,raw.height);
-   layer.opacity=cap(l.opacity,0,1,1);layer.blend=Object.hasOwn(S.blends,l.blend)?l.blend:'normal';
+   layer.opacity=cap(l.opacity,0,1,1);layer.blend=Object.hasOwn(S.blends,l.blend)?l.blend:'normal';layer.visible=l.visible!==false;
    layer.image.getContext('2d').drawImage(img,0,0);layers.push(layer);
   }
   const nextTexture=raw.texture?await textureFrom(await imageBlob(raw.texture)):null;
@@ -550,7 +631,7 @@
   try{await saving;}catch(error){status(error.message||'自動保存に失敗しました。');}
   finally{saving=null;if(dirty&&revision!==version&&!drawing.stroke)saveTimer=setTimeout(save,950);}
  }
- document.addEventListener('visibilitychange',()=>{if(document.hidden){stopStroke(true);save();}});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){resetInput(true);save();}});
  if(trial){
   tool='water';color='#326b9e';dpi=254;mm=[90,62];
   palette=[color,'#b96f80','#c9a655','#56887c',...defaults].slice(0,16);
