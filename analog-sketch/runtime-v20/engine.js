@@ -60,7 +60,7 @@ const Sketch = (() => {
   }
  }
  class Drawing {
-  constructor(art,paperCanvas){this.art=art;this.paperCanvas=paperCanvas;this.paper=new Paper(paperCanvas);this.layers=[];this.stroke=null;this.wetField=null;this.wetJournal=null;this.undo=[];this.redo=[];}
+  constructor(art,paperCanvas){this.art=art;this.paperCanvas=paperCanvas;this.paper=new Paper(paperCanvas);this.showPaper=true;this.layers=[];this.stroke=null;this.wetField=null;this.wetJournal=null;this.undo=[];this.redo=[];}
   reset(w,h,layers=[]){
    if(!validSize(w,h,Math.max(1,layers.length)))throw Error('この試作版のキャンバス容量を超えています。');
    this.width=w;this.height=h;this.layers=layers.length?layers:[this.layer('レイヤー 1',w,h)];this.active=this.layers.length-1;
@@ -73,26 +73,28 @@ const Sketch = (() => {
    if(this.layers.length>=limits.layers||!validSize(this.width,this.height,this.layers.length+1))throw Error('この用紙で追加できるレイヤー数の上限です。');
    this.layers.push(this.layer(name));this.active=this.layers.length-1;return this.layers.at(-1);
   }
+  setPaper(settings,texture){
+   this.paper.set(settings,texture);this.paint();
+  }
+  previewPaper(withPaper){
+   this.showPaper=withPaper;this.paint();
+  }
   paint(rect={x:0,y:0,r:this.width,b:this.height}){
-   if(!rect)return;
-   const {x,y,r,b}=rect,w=r-x,h=b-y,ctx=this.art.getContext('2d');
+   if(rect)this.compose(this.art.getContext('2d'),rect,this.showPaper);
+  }
+  compose(ctx,{x,y,r,b},withPaper){
+   const w=r-x,h=b-y;
    if(w<=0||h<=0)return;
+   ctx.globalAlpha=1;ctx.globalCompositeOperation=blends.normal;
    ctx.clearRect(x,y,w,h);
+   if(withPaper)ctx.drawImage(this.paperCanvas,x,y,w,h,x,y,w,h);
    for(const [i,layer] of this.layers.entries()){
     if(layer.visible===false)continue;
-    const blending=blends[layer.blend]||blends.normal;
-    const preview=this.stroke&&i===this.active&&this.stroke.tool!=='eraser'&&!this.stroke.kind;
-    ctx.globalCompositeOperation=blending;
+    ctx.globalCompositeOperation=blends[layer.blend]||blends.normal;
     ctx.globalAlpha=layer.opacity;
-    if(preview&&(blending!==blends.normal||layer.opacity!==1)){
-     this.compositeLayerPreview(ctx,layer,x,y,r,b);
-    }else{
-     ctx.drawImage(layer.image,x,y,w,h,x,y,w,h);
-     if(preview){
-      ctx.globalAlpha=this.stroke.opacity;
-      this.compositeStroke(ctx,x,y,w,h);
-     }
-    }
+    const preview=this.stroke&&i===this.active&&this.stroke.tool!=='eraser'&&!this.stroke.kind;
+    if(preview)this.compositeLayerPreview(ctx,layer,x,y,r,b);
+    else ctx.drawImage(layer.image,x,y,w,h,x,y,w,h);
    }
    ctx.globalAlpha=1;ctx.globalCompositeOperation=blends.normal;
   }
@@ -103,7 +105,7 @@ const Sketch = (() => {
    const tile=this.previewTile,ctx=tile.getContext('2d');
    for(let v=y;v<b;v+=size)for(let u=x;u<r;u+=size){
     const w=Math.min(size,r-u),h=Math.min(size,b-v);
-    ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;
+    ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation=blends.normal;
     ctx.clearRect(0,0,w,h);
     ctx.drawImage(layer.image,u,v,w,h,0,0,w,h);
     ctx.setTransform(1,0,0,1,-u,-v);ctx.globalAlpha=this.stroke.opacity;
@@ -335,9 +337,8 @@ const Sketch = (() => {
    this.active=this.layers.indexOf(entry.layer);to.push(entry);this.paint(rect);return true;
   }
   output(withPaper){
-   const c=canvas(this.width,this.height),x=c.getContext('2d');if(withPaper)this.paper.paint(c);
-   this.paint();
-   x.drawImage(this.art,0,0);
+   const c=canvas(this.width,this.height);
+   this.compose(c.getContext('2d'),{x:0,y:0,r:this.width,b:this.height},withPaper);
    return c;
   }
  }

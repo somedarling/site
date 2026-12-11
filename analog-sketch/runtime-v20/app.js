@@ -34,7 +34,7 @@
   $('paper-name').textContent=S.papers[p.preset][0];$('texture-clear').disabled=!texture;
  }
  function applyPaper(settings){
-  dryMedia();drawing.paper.set(settings,texture?.image||null);paperUI();changed();
+  dryMedia();drawing.setPaper(settings,texture?.image||null);paperUI();changed();
  }
  function paletteButtons(container,isSelected,select){
   container.replaceChildren(...palette.map((value,index)=>{
@@ -402,6 +402,10 @@
  for(const key of controls.slice(1))$(key).onchange=()=>applyPaper({preset:$('paper-preset').value,color:$('paper-color').value,
   grain:Number($('grain').value),size:Number($('grain-size').value),impact:Number($('grain-impact').value)});
  $('texture-clear').onclick=()=>{texture=null;applyPaper(drawing.paper.settings);};
+ $('transparent-preview').onchange=event=>{
+  const checked=event.target.checked;
+  drawing.previewPaper(!checked);sheet.classList.toggle('transparency-preview',checked);
+ };
  $('layer-add').onclick=()=>{try{dryMedia();drawing.addLayer('レイヤー '+(drawing.layers.length+1));layersUI();changed();}catch(error){taskError(error);}};
  $('layer-opacity').oninput=()=>{drawing.layers[drawing.active].opacity=Number($('layer-opacity').value)/100;drawing.paint();changed();};
  $('layer-blend').onchange=()=>{
@@ -517,7 +521,7 @@
   const nextTexture=raw.texture?await textureFrom(await imageBlob(raw.texture)):null;
   const p=raw.paper||{},preset=Object.hasOwn(S.papers,p.preset)?p.preset:'sketch',fallback=S.paperPreset(preset);
   const settings={preset,color:hex.test(p.color)?p.color:fallback.color,grain:cap(p.grain,0,100,fallback.grain),size:cap(p.size,1,24,fallback.size),impact:cap(p.impact,0,100,fallback.impact)};
-  drawing.reset(raw.width,raw.height,layers);texture=nextTexture;drawing.paper.set(settings,texture?.image||null);
+  drawing.reset(raw.width,raw.height,layers);texture=nextTexture;drawing.setPaper(settings,texture?.image||null);
   drawing.active=Math.round(cap(raw.active,0,layers.length-1,0));dpi=cap(raw.dpi,72,600,254);
   mm=Array.isArray(raw.mm)&&raw.mm.length===2&&raw.mm.every(x=>Number.isFinite(x)&&x>=10&&x<=500)?raw.mm:[raw.width/dpi*25.4,raw.height/dpi*25.4];
   palette=savedPalette(raw.palette);
@@ -626,12 +630,12 @@
   $('trial-clear').hidden=false;
  }
  drawing.reset(trial?900:1400,trial?620:1000);
- drawing.paper.set(S.paperPreset(trial?'fine':'sketch'));projectUI();sizeUI();
+ drawing.setPaper(S.paperPreset(trial?'fine':'sketch'));projectUI();sizeUI();
  $('trial-clear').onclick=()=>{
   if(drawing.stroke||busy)return;
   if(drawing.undo.length&&!confirm('試し塗りを消して、新しい紙にしますか？'))return;
   const settings=drawing.paper.settings;
-  drawing.reset(drawing.width,drawing.height);drawing.paper.set(settings,texture?.image||null);projectUI();
+  drawing.reset(drawing.width,drawing.height);drawing.setPaper(settings,texture?.image||null);projectUI();
  };
  (async()=>{
   try{

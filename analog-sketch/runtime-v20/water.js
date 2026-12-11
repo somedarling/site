@@ -325,9 +325,6 @@ const WetField=(()=>{
    const started=performance.now();
    const tiles=[...this.immediate,...this.painted];
    const bands=new Map();
-   // The usual one-layer sheet can receive the local pixels directly.
-   // Avoid resampling the whole layer canvas just to repaint a wet patch.
-   const front=this.board.layers.length===1&&this.layer.opacity===1&&this.layer.visible!==false?this.board.art.getContext('2d'):null;
    let rendered=0;
    for(const t of tiles){
     if(!this.painted.delete(t))continue;
@@ -342,14 +339,13 @@ const WetField=(()=>{
     this.board.captureWet(t);
     t.visible=lift||pigment;
     this.ctx.putImageData(t.base,x,y);
-    front?.putImageData(t.base,x,y);
-    if(lift)this.renderPass(t,true,front);
-    if(pigment)this.renderPass(t,false,front);
-    if(!front){const band=bands.get(y)||[];band.push({x,y,r:x+w,b:y+h});bands.set(y,band);}
+    if(lift)this.renderPass(t,true);
+    if(pigment)this.renderPass(t,false);
+    if(this.layer.visible!==false){const band=bands.get(y)||[];band.push({x,y,r:x+w,b:y+h});bands.set(y,band);}
     // Leave any late tiles queued. New pen contact gets priority on the next pass.
     if((++rendered>=10&&ms!==Infinity)||performance.now()-started>=ms)break;
    }
-   if(front||!bands.size)return rendered;
+   if(!bands.size)return rendered;
    const boxes=[...bands.values()].flat(),size=boxes.reduce((n,r)=>n+(r.r-r.x)*(r.b-r.y),0);
    const bounds=boxes.reduce((r,p)=>({x:Math.min(r.x,p.x),y:Math.min(r.y,p.y),r:Math.max(r.r,p.r),b:Math.max(r.b,p.b)}));
    if((bounds.r-bounds.x)*(bounds.b-bounds.y)<=size*2.4)this.board.paint(bounds);
@@ -364,7 +360,7 @@ const WetField=(()=>{
    }
    return boxes.length;
   }
-  renderPass(t,lift,front){
+  renderPass(t,lift){
    const image=this.image,n=side+2;
    for(let j=0,i=0;j<n;j++)for(let z=0;z<n;z++,i+=4){
     const x=t.tx*side+z-1,y=t.ty*side+j-1;
@@ -394,15 +390,12 @@ const WetField=(()=>{
    }
    this.pctx.putImageData(image,0,0);
    const pitch=this.stride;
-   const composite=ctx=>{
-    // Clip after scaling the halo so tiles meet at the same cell samples.
-    ctx.save();ctx.beginPath();ctx.rect(t.x,t.y,t.w,t.h);ctx.clip();
-    ctx.globalCompositeOperation=lift?'destination-out':'multiply';
-    ctx.drawImage(this.patch,t.x-pitch,t.y-pitch,n*pitch,n*pitch);
-    ctx.restore();
-   };
-   composite(this.ctx);
-   if(front)composite(front);
+   // Clip after scaling the halo so tiles meet at the same cell samples.
+   const ctx=this.ctx;
+   ctx.save();ctx.beginPath();ctx.rect(t.x,t.y,t.w,t.h);ctx.clip();
+   ctx.globalCompositeOperation=lift?'destination-out':'multiply';
+   ctx.drawImage(this.patch,t.x-pitch,t.y-pitch,n*pitch,n*pitch);
+   ctx.restore();
   }
  }
  return Field;
