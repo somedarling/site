@@ -6,7 +6,7 @@ const Sketch = (() => {
   medium:['水彩紙・中目','#f9f3e4',43,7,72], rough:['水彩紙・粗目','#f9f0dc',52,11,83],
   washi:['和紙','#fbf7e9',29,7,74]
  };
- const modes={pencil:'鉛筆',marker:'マーカー',ink:'ミリペン',crayon:'クレヨン',brush:'筆',water:'水彩','water-pen':'水筆',eraser:'消しゴム'};
+ const modes={pencil:'鉛筆',marker:'マーカー',ink:'ミリペン',crayon:'クレヨン',water:'水彩','water-pen':'水筆',eraser:'消しゴム'};
  const blends={normal:'source-over',multiply:'multiply',overlay:'overlay',glow:'lighter'};
  const limits={pixels:8_500_000,layerPixels:12_500_000,edge:4400,layers:6,history:32*1024*1024};
  const wetKind=tool=>tool==='marker'?'marker':tool==='water'||tool==='water-pen'?'water':null;
@@ -51,7 +51,7 @@ const Sketch = (() => {
    if(!this.values||!this.settings.impact)return 1;
    const n=((Math.floor(y)%160+160)%160)*160+(Math.floor(x)%160+160)%160;
    const v=this.values[n]/255, influence=this.settings.impact*this.settings.grain/10000;
-   const weight={pencil:1.6,crayon:2.1,water:.75,marker:.2,ink:.15,brush:1.13}[tool]||0;
+   const weight={pencil:1.6,crayon:2.1,water:.75,marker:.2,ink:.15}[tool]||0;
    return clamp(1-(1-v)*influence*weight,.16,1.05);
   }
   paint(c){
@@ -278,8 +278,6 @@ const Sketch = (() => {
     else{ctx.arc(point.x,point.y,line/2,0,Math.PI*2);ctx.fill();}
    }else if(tool==='crayon'){
     DryMedia.wax(ctx,this.paper,this.layers[this.active].image.getContext('2d'),s,a,point,d);
-   }else if(tool==='brush'){
-    DryMedia.brush(ctx,this.paper,s,a,point,d);
    }
    ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
    s.last=point;s.dirty=united(s.dirty,area);

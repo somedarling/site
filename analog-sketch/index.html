@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f4f1e8"><title>紙と画材</title>
-<link rel="apple-touch-icon" href="./icon-192.png"><link rel="manifest" href="./manifest.webmanifest"><link rel="stylesheet" href="./runtime-v18/style.css">
-<script defer src="./runtime-v18/water.js"></script><script defer src="./runtime-v18/graphite.js"></script><script defer src="./runtime-v18/dry-media.js"></script><script defer src="./runtime-v18/engine.js"></script><script defer src="./runtime-v18/color-picker.js"></script><script defer src="./runtime-v18/app.js"></script>
+<link rel="apple-touch-icon" href="./icon-192.png"><link rel="manifest" href="./manifest.webmanifest"><link rel="stylesheet" href="./runtime-v19/style.css">
+<script defer src="./runtime-v19/water.js"></script><script defer src="./runtime-v19/graphite.js"></script><script defer src="./runtime-v19/dry-media.js"></script><script defer src="./runtime-v19/engine.js"></script><script defer src="./runtime-v19/color-picker.js"></script><script defer src="./runtime-v19/app.js"></script>
 </head>
 <body>
 <header>
@@ -20,7 +20,6 @@
    <button data-brush="marker" aria-pressed="false"><b aria-hidden="true">▰</b><span>マーカー</span></button>
    <button data-brush="ink" aria-pressed="false"><b aria-hidden="true">╱</b><span>ミリペン</span></button>
    <button data-brush="crayon" aria-pressed="false"><b aria-hidden="true">▧</b><span>クレヨン</span></button>
-   <button data-brush="brush" aria-pressed="false"><b aria-hidden="true">〆</b><span>筆</span></button>
    <button data-brush="water" aria-pressed="false"><b aria-hidden="true">◉</b><span>水彩</span></button>
    <button data-brush="water-pen" aria-pressed="false"><b aria-hidden="true">♧</b><span>水筆</span></button>
    <button data-brush="eraser" aria-pressed="false"><b aria-hidden="true">◇</b><span>消しゴム</span></button>
@@ -69,12 +68,6 @@
  <label data-option="water">絵の具の濃度<input id="pigment" type="range" min="0" max="100" value="66"><output id="pigment-value">66%</output></label>
  <label data-option="water water-pen">混色の強さ<input id="water-mix" type="range" min="0" max="100" value="60"><output id="water-mix-value">60%</output></label>
  <label data-option="water">絵の具の性質<select id="water-paint"><option value="auto">色ごとの初期設定</option><option value="smooth">粒の少ない透明色</option><option value="granulating">粒が残る色</option></select></label>
- <label data-option="brush">墨のプリセット<select id="brush-preset"><option value="100">濃墨</option><option value="80" selected>中墨</option><option value="45">淡墨（薄墨）</option><option value="22">極淡墨</option><option value="custom" disabled>カスタム</option></select></label>
- <label data-option="brush">墨の濃度<input id="brush-ink" type="range" min="0" max="100" value="80"><output id="brush-ink-value">80%</output></label>
- <label data-option="brush">水分量<input id="brush-water" type="range" min="0" max="100" value="32"><output id="brush-water-value">32%</output></label>
- <label data-option="brush">穂先の含み<input id="brush-load" type="range" min="0" max="100" value="74"><output id="brush-load-value">74%</output></label>
- <label data-option="brush">穂先の柔らかさ<input id="brush-softness" type="range" min="0" max="100" value="62"><output id="brush-softness-value">62%</output></label>
- <label data-option="brush">穂先に濃い墨を付ける<input id="brush-two-tone" type="checkbox"></label>
  <p id="brush-note" class="note"></p>
 <p class="dialog-status" role="status"></p></dialog>
 <dialog id="paper-dialog"><div class="dialog-top"><h2>用紙</h2><button data-close aria-label="閉じる">×</button></div>
