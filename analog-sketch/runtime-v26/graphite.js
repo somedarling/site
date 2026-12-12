@@ -7,7 +7,7 @@ const GraphiteTransfer=(()=>{
  const paperMasks=new WeakMap();
  const patchSize=128;
  let patch;
- const grades={HB:{width:.82,dose:.78},'2B':{width:1,dose:.98},'4B':{width:1.12,dose:1.13}};
+ const grades={HB:{width:.84,dose:.72},'2B':{width:1,dose:.94},'4B':{width:1.10,dose:1.28}};
 function grain(x,y,seed) {
  let h = Math.imul(x ^ (seed * 257), 0x45d9f3b) ^ Math.imul(y + seed, 0x119de1f3);
  h = Math.imul(h ^ h >>> 16,0x45d9f3b);
@@ -20,7 +20,7 @@ function field(x,y,scale,seed) {
  return upper*(1-fy)+lower*fy;
 }
 function flakeTip(halfX,halfY,index,color,sideContact) {
- const variant=index%8;
+ const variant=index;
  const key=halfX+':'+halfY+':'+variant+':'+color+':'+Number(sideContact);
  if(flakeTips.has(key))return flakeTips.get(key);
  const centerX=halfX+2, centerY=halfY+2;
@@ -30,17 +30,23 @@ function flakeTip(halfX,halfY,index,color,sideContact) {
  const ctx=tip.getContext('2d'), seed=variant+31;
  const rgb=color.slice(1).match(/../g).map(v=>parseInt(v,16)-48);
  const radius=Math.sqrt(halfX*halfY);
- const count=Math.min(3600,Math.max(18,Math.ceil(295*(radius/20)**1.42)));
- const falloff=sideContact?.38:.63;
+ const count=Math.min(1550,Math.max(23,Math.ceil((sideContact?337:290)*(radius/20)**1.35)));
  for(let j=0;j<count;j++){
-  const angle=2*Math.PI*grain(j,3,seed);
-  const distance=Math.sqrt(grain(j,15,seed)), rim=distance>.84;
-  const x=centerX+Math.cos(angle)*halfX*distance, y=centerY+Math.sin(angle)*halfY*distance;
-  const relief=.55*field(x,y,3.6,209)+.45*field(x,y,8.3,71);
-  const contact=(1-distance*distance)**falloff;
-  const chance=(.30+.84*relief)*(.32+.75*contact)*(1+.31*contact);
+  const angle=2*Math.PI*grain(j,3,seed),radial=Math.sqrt(grain(j,15,seed));
+  const u=sideContact?2*grain(j,3,seed)-1:Math.cos(angle)*radial;
+  const v=sideContact?2*grain(j,15,seed)-1:Math.sin(angle)*radial;
+  const x=centerX+halfX*u,y=centerY+halfY*v;
+  const relief=.63*field(x,y,2.5,209)+.37*field(x,y,5.3,71);
+  // Side contact is a flattened face, with a pressure ridge on one side of the lead.
+  const face=Math.abs(u)**5+((v+.19*u+.12)/(.88+.10*u))**2;
+  const edge=sideContact?face:radial*radial;
+  if(edge>=1)continue;
+  const contact=(1-edge)**(sideContact?.55:.46);
+  const ridge=sideContact?1-.47*Math.abs(v+.30):1;
+  const chance=(.39+.63*relief)*(.24+.87*contact)*ridge;
   if(grain(j,27,seed)>chance)continue;
-  const size=(rim?.29:.38)+(rim?.38:.75)*grain(j,41,seed);
+  const rim=edge>.72;
+  const size=(rim?.28:.38)+(rim?.32:.57)*grain(j,41,seed);
   const rotation=(grain(j,51,seed)-.5)*2.55;
   const tone=Math.round(11+relief*36+25*grain(j,60,seed));
   ctx.fillStyle='rgb('+rgb.map((channel,k)=>Math.max(0,Math.min(255,tone+channel+1-k))).join(',')+')';
@@ -66,47 +72,49 @@ function flakeTip(halfX,halfY,index,color,sideContact) {
 
 const mix=(a,b,t)=>a+(b-a)*t;
 const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
+const tipRadii=[2,4,7,11,17,26,39,58,82];
 function bucket(radius){
- const step=radius<=18?1:radius<=44?4:8;
- return Math.max(2,step*Math.round(radius/step));
+ return tipRadii.find(n=>n>=radius*.87)??tipRadii.at(-1);
 }
-function footprint(s,p,lay){
- const grade=grades[s.hardness]||grades['2B'];
- const point=.107+.156*p**.83, side=.19+.34*p**.77;
- return Math.max(.50,s.size*mix(point,side,lay)*grade.width);
+function laidAmount(s,tx,ty){
+ const tilt=clamp(Math.hypot(tx,ty)/78,0,1);
+ return Math.max(tilt,s.pencilTip==='side'?.88:0);
 }
-function paint(ctx,paper,s,x,y,f,tx,ty,direction,first,index){
- const tilt=clamp(Math.hypot(tx,ty)/85,0,1);
- const lay=Math.max(tilt,s.pencilTip==='side'?.77:0);
- const angle=tilt>.04?Math.atan2(ty,tx):direction;
+function contactSize(s,p,lay){
  const grade=grades[s.hardness]||grades['2B'];
- const radius=footprint(s,f,lay)*(first?.87:1);
- const rx=radius*(1+1.16*lay),ry=radius*(1+.16*lay);
+ const radius=Math.max(.58,s.size*(.076+.143*p**.66)*grade.width);
+ return [mix(radius,s.size*(.34+.44*p)*grade.width,lay),
+  mix(radius,s.size*(.088+.14*p)*grade.width,lay)];
+}
+function paint(ctx,s,x,y,f,tx,ty,direction,first,index){
+ const lay=laidAmount(s,tx,ty),side=lay>.48;
+ const angle=side?(Math.hypot(tx,ty)>10?Math.atan2(ty,tx):direction+Math.PI/2):0;
+ const grade=grades[s.hardness]||grades['2B'];
+ const [rx,ry]=contactSize(s,f,lay).map(radius=>radius*(first?.9:1));
  const hx=bucket(rx),hy=bucket(ry);
- const variant=Math.floor(grain(index,Math.floor(x+y),124)*(hx*hy>880?2:8));
- const ink=flakeTip(hx,hy,variant,s.color,lay>.48);
+ const variant=(index+(s.graphitePhase&1))%(side?2:3);
+ const ink=flakeTip(hx,hy,variant,s.color,side);
  const sx=rx/hx,sy=ry/hy;
- const tooth=paper.tooth(x,y,'pencil');
- const relief=field(x,y,8.3,71);
- const contact=(.12+.88*f**1.08)*(.91+.13*relief);
+ const relief=field(x,y,6.1,71);
+ const contact=(.19+.81*f**.81)*(.87+.13*relief);
  ctx.save();
  ctx.translate(x,y);
  if(angle)ctx.rotate(angle);
- ctx.globalAlpha=clamp(contact*grade.dose*(1-.36*lay)*(.87+.13*tooth),0,1);
+ ctx.globalAlpha=clamp(contact*grade.dose*(1-.48*lay),0,1)*(.95+.05*relief);
  ctx.drawImage(ink,-ink.width*sx/2,-ink.height*sy/2,ink.width*sx,ink.height*sy);
  ctx.restore();
 }
-function extend(ctx,paper,s,a,b,d){
+function extend(ctx,s,a,b,d){
  s.graphitePhase??=Math.round(a.x*23+a.y*47);
  s.graphiteSide??=s.pencilTip==='side'||Math.hypot(a.tx||0,a.ty||0)>24;
  const dx=b.x-a.x,dy=b.y-a.y;
  const angle=d?Math.atan2(dy,dx):0;
  const tilted=s.pencilTip==='side'||Math.hypot(a.tx||0,a.ty||0,b.tx||0,b.ty||0)>8;
- const spacing=tilted?Math.min(5.5,Math.max(.58,s.size*.076)):Math.min(2.85,Math.max(.57,s.size*.047));
+ const spacing=tilted?Math.min(4.5,Math.max(.55,s.size*.072)):Math.min(2.45,Math.max(.54,s.size*.045));
  let distance=s.last?s.carry:0;
  while(distance<=d){
   const t=d?distance/d:1,index=s.index++;
-  paint(ctx,paper,s,mix(a.x,b.x,t),mix(a.y,b.y,t),clamp(mix(a.p,b.p,t),0,1),
+  paint(ctx,s,mix(a.x,b.x,t),mix(a.y,b.y,t),clamp(mix(a.p,b.p,t),0,1),
    mix(a.tx||0,b.tx||0,t),mix(a.ty||0,b.ty||0,t),angle,!s.last&&distance===0,index);
   // Carry a deterministic irregular spacing across pointer events. Equal
   // intervals along adjacent sweeps can otherwise leave aligned stripes.
@@ -116,9 +124,8 @@ function extend(ctx,paper,s,a,b,d){
 }
 function padding(s,a,b){
  const pressure=clamp(Math.max(a.p,b.p),0,1);
- const tilt=Math.max(Math.hypot(a.tx||0,a.ty||0),Math.hypot(b.tx||0,b.ty||0))/85;
- const lay=clamp(Math.max(tilt,s.pencilTip==='side'?.77:0),0,1);
- return footprint(s,pressure,lay)*(1+1.16*lay)+4;
+ const lay=Math.max(laidAmount(s,a.tx||0,a.ty||0),laidAmount(s,b.tx||0,b.ty||0));
+ return Math.max(...contactSize(s,pressure,lay))*1.18+3;
 }
 // A fixed map of paper peaks and recesses modulates each completed transfer.
  // Even overlapping dabs in a single pass retain the same fine paper relief.
@@ -140,7 +147,7 @@ function toothPattern(paper,ctx,sideContact){
   const sheet=(paper.values?.[i]??146)/255;
   const tooth=clamp(fibre+(sheet-.57)*coupling*.43,0,1);
   const contact=clamp((tooth-.19)*1.62,0,1);
-  const fraction=sideContact?.20+.76*contact:.51+.48*contact;
+  const fraction=sideContact?.14+.81*contact:.62+.37*contact;
   pixels.data[i*4+3]=Math.round(255*fraction);
  }
  mask.putImageData(pixels,0,0);

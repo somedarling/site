@@ -270,7 +270,7 @@ const Sketch = (() => {
    ctx.globalAlpha=1;ctx.fillStyle=s.color;ctx.strokeStyle=s.color;
    this.collect(area,tool==='eraser');
    if(tool==='pencil'){
-    GraphiteTransfer.extend(ctx,this.paper,s,a,point,d);
+    GraphiteTransfer.extend(ctx,s,a,point,d);
    }else if(tool==='eraser'||tool==='ink'||tool==='simple'){
     ctx.globalCompositeOperation=tool==='eraser'?'destination-out':'source-over';
     ctx.globalAlpha=tool==='eraser'?s.opacity:tool==='ink'?this.paper.tooth(point.x,point.y,tool):1;
@@ -279,7 +279,7 @@ const Sketch = (() => {
     if(d){ctx.moveTo(a.x,a.y);ctx.lineTo(point.x,point.y);ctx.stroke();}
     else{ctx.arc(point.x,point.y,line/2,0,Math.PI*2);ctx.fill();}
    }else if(tool==='crayon'){
-    DryMedia.wax(ctx,this.paper,this.layers[this.active].image.getContext('2d'),s,a,point,d);
+    DryMedia.wax(ctx,this.paper,this.layers[this.active].image,s,a,point,d);
    }
    ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
    s.last=point;s.dirty=united(s.dirty,area);
