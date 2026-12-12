@@ -132,7 +132,6 @@ const PaperEngine = (() => {
   const looks={
     natural:{white:2.8,mid:3.2,ink:.30,rose:.075}, morning:{white:5,mid:11,contrast:-.05,saturation:.07,warm:5,ink:-.40},
     clear:{white:11,mid:0,contrast:.07,saturation:-.035,warm:-1.4,ink:.65},
-    line:{white:1,mid:-2,contrast:.16,saturation:-.10,ink:1},
     copic:{white:2,mid:2,contrast:.035,saturation:.30,warm:.7,ink:.18},
     soft:{white:2,mid:15,contrast:-.13,saturation:-.16,warm:1.5,ink:-.65},
   };
