@@ -6,7 +6,7 @@ const Sketch = (() => {
   medium:['水彩紙・中目','#f9f3e4',43,7,72], rough:['水彩紙・粗目','#f9f0dc',52,11,83],
   washi:['和紙','#fbf7e9',29,7,74]
  };
- const modes={pencil:'鉛筆',marker:'マーカー',ink:'ミリペン',crayon:'クレヨン',water:'水彩','water-pen':'水筆',eraser:'消しゴム'};
+ const modes={pencil:'鉛筆',marker:'マーカー',ink:'ミリペン',simple:'シンプルペン',crayon:'クレヨン',water:'水彩','water-pen':'水筆',eraser:'消しゴム'};
  const blends={normal:'source-over',multiply:'multiply',overlay:'overlay',glow:'lighter'};
  const limits={pixels:8_500_000,layerPixels:12_500_000,edge:4400,layers:6,history:32*1024*1024};
  const wetKind=tool=>tool==='marker'?'marker':tool==='water'||tool==='water-pen'?'water':null;
@@ -264,17 +264,17 @@ const Sketch = (() => {
    const a=s.last||point,d=Math.hypot(point.x-a.x,point.y-a.y);
    const width=s.size,tool=s.tool;
    if(s.kind){this.moveWet(s,point,render);return;}
-   const pad=tool==='pencil'?GraphiteTransfer.padding(s,a,point):width*1.65+4;
+   const pad=tool==='pencil'?GraphiteTransfer.padding(s,a,point):tool==='simple'?width/2+2:width*1.65+4;
    const area=united(this.bounds(a.x,a.y,pad),this.bounds(point.x,point.y,pad));
    const ctx=(tool==='eraser'?this.layers[this.active].image:this.overlay).getContext('2d');
    ctx.globalAlpha=1;ctx.fillStyle=s.color;ctx.strokeStyle=s.color;
    this.collect(area,tool==='eraser');
    if(tool==='pencil'){
     GraphiteTransfer.extend(ctx,this.paper,s,a,point,d);
-   }else if(tool==='eraser'||tool==='ink'){
+   }else if(tool==='eraser'||tool==='ink'||tool==='simple'){
     ctx.globalCompositeOperation=tool==='eraser'?'destination-out':'source-over';
     ctx.globalAlpha=tool==='eraser'?s.opacity:tool==='ink'?this.paper.tooth(point.x,point.y,tool):1;
-    const line=tool==='ink'?width:width*(.55+.45*point.p);
+    const line=tool==='eraser'?width*(.55+.45*point.p):width;
     ctx.lineWidth=line;ctx.lineCap='round';ctx.lineJoin='round';ctx.beginPath();
     if(d){ctx.moveTo(a.x,a.y);ctx.lineTo(point.x,point.y);ctx.stroke();}
     else{ctx.arc(point.x,point.y,line/2,0,Math.PI*2);ctx.fill();}

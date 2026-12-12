@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f4f1e8"><title>紙と画材</title>
-<link rel="apple-touch-icon" href="./icon-192.png"><link rel="manifest" href="./manifest.webmanifest"><link rel="stylesheet" href="./runtime-v23/style.css">
-<script defer src="./runtime-v23/water.js"></script><script defer src="./runtime-v23/graphite.js"></script><script defer src="./runtime-v23/dry-media.js"></script><script defer src="./runtime-v23/engine.js"></script><script defer src="./runtime-v23/color-picker.js"></script><script defer src="./runtime-v23/app.js"></script>
+<link rel="apple-touch-icon" href="./icon-192.png"><link rel="manifest" href="./manifest.webmanifest"><link rel="stylesheet" href="./runtime-v24/style.css">
+<script defer src="./runtime-v24/water.js"></script><script defer src="./runtime-v24/graphite.js"></script><script defer src="./runtime-v24/dry-media.js"></script><script defer src="./runtime-v24/engine.js"></script><script defer src="./runtime-v24/color-picker.js"></script><script defer src="./runtime-v24/app.js"></script>
 </head>
 <body>
 <header>
@@ -19,6 +19,7 @@
    <button data-brush="pencil" aria-pressed="true"><b aria-hidden="true">✎</b><span>鉛筆</span></button>
    <button data-brush="marker" aria-pressed="false"><b aria-hidden="true">▰</b><span>マーカー</span></button>
    <button data-brush="ink" aria-pressed="false"><b aria-hidden="true">╱</b><span>ミリペン</span></button>
+   <button data-brush="simple" aria-pressed="false"><b aria-hidden="true">／</b><span>シンプルペン</span></button>
    <button data-brush="crayon" aria-pressed="false"><b aria-hidden="true">▧</b><span>クレヨン</span></button>
    <button data-brush="water" aria-pressed="false"><b aria-hidden="true">◉</b><span>水彩</span></button>
    <button data-brush="water-pen" aria-pressed="false"><b aria-hidden="true">♧</b><span>水筆</span></button>
@@ -29,7 +30,7 @@
  </aside>
  <section class="workspace" aria-label="スケッチブック">
   <div class="toolbar">
-   <div class="settings"><label>太さ <input type="range" id="size" min="1" max="180" value="14"><output id="size-value">14 px</output></label><label>濃さ <input type="range" id="opacity" min="5" max="100" value="90"><output id="opacity-value">90%</output></label><label class="stabilizer-control"><input id="stabilize" type="checkbox" checked>手ぶれ補正</label></div>
+   <div class="settings"><label>太さ <input type="range" id="size" min="1" max="180" value="14"><output id="size-value">14 px</output></label><label id="opacity-control">濃さ <input type="range" id="opacity" min="5" max="100" value="90"><output id="opacity-value">90%</output></label><div id="simple-opacity" role="group" aria-label="シンプルペンの不透明度" hidden><button type="button" data-simple-opacity="100" aria-pressed="true">100%</button><button type="button" data-simple-opacity="50" aria-pressed="false">50%</button></div><label class="stabilizer-control"><input id="stabilize" type="checkbox" checked>手ぶれ補正</label></div>
    <div class="panels"><button id="brush-settings">画材設定</button><button id="paper-settings">用紙</button><button id="layers">レイヤー</button><button id="dry-paper" disabled>乾燥させる</button><button id="trial-clear" hidden>新しい紙</button></div>
    <p id="trial-tip" hidden>水彩は数秒おいて水筆を。マーカーは同じ色で速い線と遅い線を。試し塗りは自動保存されません。</p>
   </div>

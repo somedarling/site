@@ -11,7 +11,7 @@
   '#ffff0b','#adf878','#74d9f4','#ff77f7','#7d8c2b','#05923e','#323bed','#a611c4'
  ];
  const sizes={free:['任意のサイズ',140,100],square:['正方形',120,120],postcard:['葉書',100,148],a6:['A6',105,148],b6:['B6（JIS）',128,182],a5:['A5',148,210],a4:['A4',210,297]};
- const notes={pencil:'細かな黒鉛が紙に重なります。面を薄く塗るときは「寝かせる」を選べます。',marker:'ゆっくり引くと濃く、速く引くと淡くなります。乾いた紙ではインクが繊維に吸われ、濡れたうちに重ねると境界がなじみます。',ink:'ペン先の太さ表示は描き分けの目安です。「太さ」で細かく変えられます。',crayon:'軽く塗ると紙目が残り、強く塗ると蝋の層が重なります。下の色を押しながら塗ると少し引きずります。',water:'乾いた紙では輪郭が残り、水筆で先に濡らすと色が水に沿って広がります。乾いてからも下の色が透けます。「絵の具の性質」で紙に残る粒を選べます。','water-pen':'乾きかけの色に水を足すと、顔料が外へ動いて縁に集まります。白紙の先濡らしや、乾いた色にも使えます。',eraser:'選択中のレイヤーから消します。'};
+ const notes={pencil:'細かな黒鉛が紙に重なります。面を薄く塗るときは「寝かせる」を選べます。',marker:'ゆっくり引くと濃く、速く引くと淡くなります。乾いた紙ではインクが繊維に吸われ、濡れたうちに重ねると境界がなじみます。',ink:'ペン先の太さ表示は描き分けの目安です。「太さ」で細かく変えられます。',simple:'均一な線を描きます。50%では一筆ごとに色が重なり、スポイトで混ざった色を拾えます。',crayon:'軽く塗ると紙目が残り、強く塗ると蝋の層が重なります。下の色を押しながら塗ると少し引きずります。',water:'乾いた紙では輪郭が残り、水筆で先に濡らすと色が水に沿って広がります。乾いてからも下の色が透けます。「絵の具の性質」で紙に残る粒を選べます。','water-pen':'乾きかけの色に水を足すと、顔料が外へ動いて縁に集まります。白紙の先濡らしや、乾いた色にも使えます。',eraser:'選択中のレイヤーから消します。'};
  let paletteLibrary={activeId:'default',sets:[{id:'default',name:'パレット',colors:[...defaults]}]};
  let selectedSlot=-1,paletteRevision=0,paletteWriter=Promise.resolve();
  let tool='pencil',color=defaults[0],texture=null;
@@ -20,8 +20,8 @@
  let lastInput=-Infinity;
  const pointers=new Map(), controls=['paper-preset','paper-color','grain','grain-size','grain-impact'];
  const tapDuration=300, tapTravel=10, palmDelay=650;
- const brushDefaults={pencil:14,marker:38,ink:4,crayon:27,water:58,'water-pen':48,eraser:36};
- let toolSizes={...brushDefaults};
+ const brushDefaults={pencil:14,marker:38,ink:4,simple:10,crayon:27,water:58,'water-pen':48,eraser:36};
+ let toolSizes={...brushDefaults},simpleOpacity=100;
  const blendLabels={normal:'普通',multiply:'乗算',overlay:'オーバーレイ',glow:'発光'};
  let thumbnailTimer;
  const status=value=>{$('status').textContent=value;};
@@ -195,6 +195,11 @@
   const penWidth=toolSizes.ink;
   $('ink-nib').value=[2,4,6].includes(penWidth)?String(penWidth):'custom';
   $('size-value').textContent=$('size').value+' px';$('opacity-value').textContent=$('opacity').value+'%';
+  $('opacity-control').hidden=tool==='simple';
+  $('simple-opacity').hidden=tool!=='simple';
+  for(const button of $('simple-opacity').children){
+   button.setAttribute('aria-pressed',String(Number(button.dataset.simpleOpacity)===simpleOpacity));
+  }
  }
  function layersUI(){
   const rows=drawing.layers.map((layer,i)=>{
@@ -290,7 +295,7 @@
   historyUI();scheduleWet();
  }
  function brushSettings(){
-  return {tool,color,size:Number($('size').value),opacity:Number($('opacity').value)/100,
+  return {tool,color,size:Number($('size').value),opacity:(tool==='simple'?simpleOpacity:Number($('opacity').value))/100,
    mixStrength:Number($(tool==='marker'?'marker-mix':'water-mix').value),
    hardness:$('hardness').value,pencilTip:$('pencil-tip').value,nib:$('nib').value,wet:Number($('wet').value),pigment:Number($('pigment').value),waterPaint:$('water-paint').value};
  }
@@ -457,6 +462,9 @@
  });
  for(const b of $('brushes').children)b.onclick=()=>{
   tool=b.dataset.brush;$('size').value=toolSizes[tool];toolUI();changed();
+ };
+ for(const button of $('simple-opacity').children)button.onclick=()=>{
+  simpleOpacity=Number(button.dataset.simpleOpacity);toolUI();changed();
  };
  $('color').onclick=()=>openColor();
  $('active-palette').onchange=event=>switchPalette(event.target.value);
@@ -626,7 +634,7 @@
   const p=drawing.paper.settings;
   return {format:'kami-sketch',version:1,width:drawing.width,height:drawing.height,dpi,mm:[...mm],active:drawing.active,
    paper:{...p},texture:texture?.blob||null,palette:[...activePalette().colors],
-   settings:{tool,color,size:toolSizes[tool],toolSizes:{...toolSizes},opacity:Number($('opacity').value),hardness:$('hardness').value,pencilTip:$('pencil-tip').value,
+   settings:{tool,color,size:toolSizes[tool],toolSizes:{...toolSizes},opacity:Number($('opacity').value),simpleOpacity,hardness:$('hardness').value,pencilTip:$('pencil-tip').value,
     nib:$('nib').value,wet:Number($('wet').value),pigment:Number($('pigment').value),waterPaint:$('water-paint').value,pencilPressure:Number($('pencil-pressure').value),touchDraw:$('touch-draw').checked,
     stabilize:$('stabilize').checked,markerMix:Number($('marker-mix').value),waterMix:Number($('water-mix').value)},
    layers:drawing.layers.map(l=>({name:l.name,opacity:l.opacity,blend:l.blend,visible:l.visible,image:l.image}))};
@@ -674,6 +682,7 @@
    return [name,Math.round(cap(b.toolSizes?.[name],1,180,fallback))];
   }));
   $('size').value=toolSizes[tool];$('opacity').value=cap(b.opacity,5,100,90);
+  simpleOpacity=b.simpleOpacity===50?50:100;
   $('wet').value=cap(b.wet,0,100,56);$('pigment').value=cap(b.pigment,0,100,66);$('pencil-pressure').value=cap(b.pencilPressure,0,100,65);$('hardness').value=['HB','2B','4B'].includes(b.hardness)?b.hardness:'2B';
   $('pencil-tip').value=b.pencilTip==='side'?'side':'point';
   $('water-paint').value=['smooth','granulating'].includes(b.waterPaint)?b.waterPaint:'auto';
