@@ -4,11 +4,17 @@
  const trial=new URLSearchParams(location.search).get('trial')==='1';
  const drawing=new S.Drawing($('art'),$('paper'));
  const defaults=['#342c29','#765849','#ac6669','#c78f78','#d0ac70','#738264','#527d77','#59758e','#79748b','#a18597','#b9ad98','#fff8e9'];
- const basicColors=[
+ const previousBasicColors=[
   '#c4c4c4','#000000','#f9ccb7','#dc4039','#e65a00','#fbf7e5','#e2e0af','#fff099',
   '#eeae88','#84560f','#ffca11','#bef8c1','#175150','#85aec4','#04969d','#00caca',
   '#131154','#38065c','#fcd2b0','#a40007','#858585','#080808','#ff3924','#ffd20e',
   '#ffff0b','#adf878','#74d9f4','#ff77f7','#7d8c2b','#05923e','#323bed','#a611c4'
+ ];
+ const basicColors=[
+  '#C5C5C5','#FFFFFF','#F8CCBB','#D9433F','#E87524','#FCF7E4','#DDDFB5','#FFF09A',
+  '#ECAF89','#95632F','#F6C52C','#BCE8C8','#235B58','#85ADC4','#279B9D','#55C8BF',
+  '#25264F','#50336F','#FBD0AB','#B51F30','#858585','#000000','#EF5135','#F9B92D',
+  '#F9E64B','#A5D86B','#78CDEB','#E98ACD','#858F3E','#299951','#4059CC','#A052C2'
  ];
  const sizes={free:['任意のサイズ',140,100],square:['正方形',120,120],postcard:['葉書',100,148],a6:['A6',105,148],b6:['B6（JIS）',128,182],a5:['A5',148,210],a4:['A4',210,297]};
  const notes={pencil:'細かな黒鉛が紙に重なります。面を薄く塗るときは「寝かせる」を選べます。',marker:'ゆっくり引くと濃く、速く引くと淡くなります。乾いた紙ではインクが繊維に吸われ、濡れたうちに重ねると境界がなじみます。',ink:'ペン先の太さ表示は描き分けの目安です。「太さ」で細かく変えられます。',simple:'均一な線を描きます。50%では一筆ごとに色が重なり、スポイトで混ざった色を拾えます。',crayon:'軽く塗ると紙目が残り、強く塗ると蝋の層が重なります。下の色を押しながら塗ると少し引きずります。',water:'乾いた紙では輪郭が残り、水筆で先に濡らすと色が水に沿って広がります。乾いてからも下の色が透けます。「絵の具の性質」で紙に残る粒を選べます。','water-pen':'乾きかけの色に水を足すと、顔料が外へ動いて縁に集まります。白紙の先濡らしや、乾いた色にも使えます。',eraser:'選択中のレイヤーから消します。'};
@@ -54,9 +60,14 @@
   return candidate;
  }
  function includeBasicPalette(){
-  if(paletteLibrary.basicAdded)return false;
   const id='preset-basic';
-  if(!paletteLibrary.sets.some(set=>set.id===id)){
+  const existing=paletteLibrary.sets.find(set=>set.id===id);
+  if(paletteLibrary.basicAdded){
+   if(!existing||!colorsMatch(existing.colors,previousBasicColors))return false;
+   existing.colors=[...basicColors];
+   return true;
+  }
+  if(!existing){
    paletteLibrary.sets.push({id,name:uniquePaletteName('基本パレット'),colors:[...basicColors]});
   }
   paletteLibrary.basicAdded=true;
