@@ -1,7 +1,7 @@
 'use strict';
 const scope=new URL(self.registration.scope);
-const key='kami-sketch:'+scope.pathname+':21';
-const urls=['./','./index.html','./runtime-v21/style.css','./runtime-v21/water.js','./runtime-v21/graphite.js','./runtime-v21/dry-media.js','./runtime-v21/engine.js','./runtime-v21/color-picker.js','./runtime-v21/app.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'].map(path=>new URL(path,scope).href);
+const key='kami-sketch:'+scope.pathname+':22';
+const urls=['./','./index.html','./runtime-v22/style.css','./runtime-v22/water.js','./runtime-v22/graphite.js','./runtime-v22/dry-media.js','./runtime-v22/engine.js','./runtime-v22/color-picker.js','./runtime-v22/app.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'].map(path=>new URL(path,scope).href);
 self.addEventListener('install',event=>{
  event.waitUntil(caches.open(key).then(cache=>cache.addAll(urls)).then(()=>self.skipWaiting()));
 });

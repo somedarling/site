@@ -6,7 +6,9 @@
  const defaults=['#342c29','#765849','#ac6669','#c78f78','#d0ac70','#738264','#527d77','#59758e','#79748b','#a18597','#b9ad98','#fff8e9'];
  const sizes={free:['任意のサイズ',140,100],square:['正方形',120,120],postcard:['葉書',100,148],a6:['A6',105,148],b6:['B6（JIS）',128,182],a5:['A5',148,210],a4:['A4',210,297]};
  const notes={pencil:'細かな黒鉛が紙に重なります。面を薄く塗るときは「寝かせる」を選べます。',marker:'ゆっくり引くと濃く、速く引くと淡くなります。乾いた紙ではインクが繊維に吸われ、濡れたうちに重ねると境界がなじみます。',ink:'ペン先の太さ表示は描き分けの目安です。「太さ」で細かく変えられます。',crayon:'軽く塗ると紙目が残り、強く塗ると蝋の層が重なります。下の色を押しながら塗ると少し引きずります。',water:'乾いた紙では輪郭が残り、水筆で先に濡らすと色が水に沿って広がります。乾いてからも下の色が透けます。「絵の具の性質」で紙に残る粒を選べます。','water-pen':'乾きかけの色に水を足すと、顔料が外へ動いて縁に集まります。白紙の先濡らしや、乾いた色にも使えます。',eraser:'選択中のレイヤーから消します。'};
- let palette=[...defaults],tool='pencil',color=palette[0],texture=null;
+ let paletteLibrary={activeId:'default',sets:[{id:'default',name:'パレット',colors:[...defaults]}]};
+ let selectedSlot=-1,paletteRevision=0,paletteWriter=Promise.resolve();
+ let tool='pencil',color=defaults[0],texture=null;
  let dpi=254,mm=[140,100],camera={x:0,y:0,zoom:1,angle:0},frame={w:1,h:1},cursor=null,gesture=null,penSeen=-Infinity,picking=false,pan=false;
  let booting=true,busy=false,dirty=false,saveTimer,wetTimer,saving=null,storage,version=0,storedRevision=0;
  let lastInput=-Infinity;
@@ -25,7 +27,7 @@
  };
  const checked=btn=>btn.getAttribute('aria-pressed')==='true';
  const hex=/^#[0-9a-f]{6}$/i;
- const savedPalette=values=>Array.isArray(values)?values.filter(value=>typeof value==='string'&&hex.test(value)).slice(0,20):[];
+ const savedPalette=values=>Array.isArray(values)?values.filter(value=>typeof value==='string'&&hex.test(value)):[];
  const sameColor=(a,b)=>a.toLowerCase()===b.toLowerCase();
  const cap=(n,lo,hi,fallback)=>Number.isFinite(n)?S.clamp(n,lo,hi):fallback;
  function paperUI(){
@@ -36,43 +38,108 @@
  function applyPaper(settings){
   dryMedia();drawing.setPaper(settings,texture?.image||null);paperUI();changed();
  }
- function paletteButtons(container,isSelected,select){
-  container.replaceChildren(...palette.map((value,index)=>{
+ const activePalette=()=>paletteLibrary.sets.find(set=>set.id===paletteLibrary.activeId);
+ const colorsMatch=(a,b)=>a.length===b.length&&a.every((color,i)=>sameColor(color,b[i]));
+ const paletteStatus=message=>$('palette-dialog').querySelector('.dialog-status').textContent=message;
+ function uniquePaletteName(name){
+  const names=new Set(paletteLibrary.sets.map(set=>set.name));
+  let candidate=name;
+  for(let n=2;names.has(candidate);n++)candidate=name+' ('+n+')';
+  return candidate;
+ }
+ function addPalette(name,colors=[]){
+  const set={id:crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
+   name:uniquePaletteName(name),colors:[...colors]};
+  paletteLibrary.sets.push(set);
+  return set;
+ }
+ function useProjectPalette(values){
+  const colors=savedPalette(values);
+  if(!colors.length&&values.length)return;
+  const set=paletteLibrary.sets.find(candidate=>colorsMatch(candidate.colors,colors))
+   ??addPalette('作品のパレット',colors);
+  paletteLibrary.activeId=set.id;
+ }
+ function paletteButtons(container,colors,isSelected,select){
+  const fragment=document.createDocumentFragment();
+  colors.forEach((value,index)=>{
    const button=document.createElement('button');button.type='button';button.className='swatch';button.style.backgroundColor=value;
-   button.setAttribute('aria-label','パレット '+(index+1)+' '+value);
+   button.setAttribute('aria-label','色 '+(index+1)+' '+value);
    button.setAttribute('aria-pressed',String(isSelected(value,index)));button.title=value;
    button.onclick=()=>{select(value,index);container.children[index]?.focus({preventScroll:true});};
-   return button;
-  }));
+   fragment.append(button);
+  });
+  container.replaceChildren(fragment);
+ }
+ function paletteSelect(select){
+  const options=document.createDocumentFragment();
+  for(const {id,name} of paletteLibrary.sets)options.append(new Option(name,id));
+  select.replaceChildren(options);select.value=paletteLibrary.activeId;
  }
  function paletteUI(){
-  paletteButtons($('palette'),value=>sameColor(value,color),chooseColor);
+  paletteSelect($('active-palette'));
+  paletteButtons($('palette'),activePalette().colors,value=>sameColor(value,color),chooseColor);
   $('color').querySelector('.color-chip').style.backgroundColor=color;
   $('color').setAttribute('aria-label','描画色を選ぶ '+color);
  }
  function chooseColor(value){color=value;paletteUI();changed();}
- let editSlot=null;
- const colorDialog=$('color-dialog');
- const picker=new SketchColorPicker(colorDialog,value=>{
-  if(editSlot===null)chooseColor(value);
-  else if(!sameColor(palette[editSlot],value)){
-   palette[editSlot]=value;paletteUI();persistPalette();changed();
-  }
- });
- function selectPaletteSlot(index){
-  editSlot=index;
-  paletteButtons($('palette-edit-swatches'),(_,slot)=>slot===editSlot,(_,slot)=>selectPaletteSlot(slot));
-  picker.reset(palette[index]);
+ function editColorsUI(){
+  const {colors}=activePalette();
+  if(selectedSlot>=colors.length)selectedSlot=colors.length-1;
+  paletteButtons($('palette-edit-swatches'),colors,(_,index)=>index===selectedSlot,(_,index)=>{
+   selectedSlot=index;editColorsUI();
+  });
+  $('palette-color-count').textContent=colors.length+'色';
+  $('palette-empty').hidden=!!colors.length;
+  for(const id of ['palette-color-edit','palette-color-delete'])$(id).disabled=selectedSlot<0;
+  $('palette-color-left').disabled=selectedSlot<=0;
+  $('palette-color-right').disabled=selectedSlot<0||selectedSlot>=colors.length-1;
  }
- function openColor(edit){
+ function editPaletteUI(){
+  paletteSelect($('palette-set'));
+  $('palette-name').value=activePalette().name;
+  editColorsUI();
+ }
+ function paletteChanged(){
+  paletteUI();
+  if($('palette-dialog').open)editPaletteUI();
+  persistPalette();changed();
+ }
+ function switchPalette(id){
+  if(booting||busy||drawing.stroke||!paletteLibrary.sets.some(set=>set.id===id)){
+   paletteSelect($('active-palette'));return;
+  }
+  if(id===paletteLibrary.activeId)return;
+  paletteLibrary.activeId=id;selectedSlot=-1;paletteStatus('');paletteChanged();
+ }
+ const colorDialog=$('color-dialog');
+ let pickerSlot=null;
+ const picker=new SketchColorPicker(colorDialog,value=>{
+  if(pickerSlot===null){chooseColor(value);return;}
+  const colors=activePalette().colors;
+  if(pickerSlot===colors.length)colors.push(value);
+  else colors[pickerSlot]=value;
+  selectedSlot=pickerSlot;
+  paletteChanged();
+  $('palette-edit-swatches').children[selectedSlot]?.focus({preventScroll:true});
+ });
+ function openColor(slot=null){
   if(booting||busy||drawing.stroke)return;
-  editSlot=null;
-  $('palette-edit-slots').hidden=!edit;
-  $('color-title').textContent=edit?'パレットを編集':'描画色を選ぶ';
-  $('color-apply').textContent=edit?'パレットに保存':'この色で描く';
-  if(edit)selectPaletteSlot(Math.max(0,palette.findIndex(value=>sameColor(value,color))));
-  else picker.reset(color);
+  pickerSlot=slot;
+  const colors=activePalette().colors;
+  const editing=slot!==null,adding=editing&&slot===colors.length;
+  $('color-title').textContent=editing?(adding?'登録色を追加':'登録色を編集'):'描画色を選ぶ';
+  $('color-apply').textContent=editing?(adding?'色を追加':'色を保存'):'この色で描く';
+  picker.reset(editing?(colors[slot]??color):color);
   colorDialog.showModal();
+ }
+ function movePaletteColor(offset){
+  if(busy)return;
+  const colors=activePalette().colors,to=selectedSlot+offset;
+  if(selectedSlot<0||to<0||to>=colors.length)return;
+  [colors[selectedSlot],colors[to]]=[colors[to],colors[selectedSlot]];
+  selectedSlot=to;paletteChanged();
+  $('palette-edit-swatches').children[to]?.focus({preventScroll:true});
  }
  function historyUI(){
   $('undo').disabled=!drawing.undo.length&&!drawing.wetJournal?.tiles.size;
@@ -376,13 +443,73 @@
  for(const b of $('brushes').children)b.onclick=()=>{
   tool=b.dataset.brush;$('size').value=toolSizes[tool];toolUI();changed();
  };
- $('color').onclick=()=>openColor(false);
- $('edit-palette').onclick=()=>openColor(true);
- $('add-color').onclick=()=>{
-  if(booting||busy||palette.some(value=>sameColor(value,color)))return;
-  if(palette.length>=20){status('パレットは20色までです。');return;}
-  palette.push(color);paletteUI();persistPalette();changed();
+ $('color').onclick=()=>openColor();
+ $('active-palette').onchange=event=>switchPalette(event.target.value);
+ $('palette-set').onchange=event=>switchPalette(event.target.value);
+ $('edit-palette').onclick=()=>{
+  if(booting||busy||drawing.stroke)return;
+  selectedSlot=activePalette().colors.findIndex(value=>sameColor(value,color));
+  editPaletteUI();paletteStatus('');$('palette-dialog').showModal();
  };
+ $('add-color').onclick=()=>{
+  if(booting||busy||drawing.stroke)return;
+  const {colors}=activePalette();
+  if(!colors.some(value=>sameColor(value,color))){colors.push(color);paletteChanged();}
+ };
+ $('palette-new').onclick=()=>{
+  if(busy)return;
+  switchPalette(addPalette('新しいパレット').id);
+  $('palette-name').focus();$('palette-name').select();
+ };
+ $('palette-clone').onclick=()=>{
+  if(busy)return;
+  const {name,colors}=activePalette();
+  switchPalette(addPalette(name+' のコピー',colors).id);
+ };
+ $('palette-rename').onsubmit=event=>{
+  event.preventDefault();
+  if(busy)return;
+  const name=$('palette-name').value.trim();
+  if(!name){paletteStatus('セット名を入力してください。');$('palette-name').focus();return;}
+  activePalette().name=name;paletteStatus('');paletteChanged();
+ };
+ $('palette-delete').onclick=()=>{
+  if(busy)return;
+  const set=activePalette();
+  if(!confirm('「'+set.name+'」を削除しますか？'))return;
+  const index=paletteLibrary.sets.indexOf(set);
+  paletteLibrary.sets.splice(index,1);
+  const next=paletteLibrary.sets[Math.min(index,paletteLibrary.sets.length-1)]??addPalette('パレット');
+  switchPalette(next.id);
+ };
+ $('palette-color-add').onclick=()=>openColor(activePalette().colors.length);
+ $('palette-color-edit').onclick=()=>{if(selectedSlot>=0)openColor(selectedSlot);};
+ $('palette-color-left').onclick=()=>movePaletteColor(-1);
+ $('palette-color-right').onclick=()=>movePaletteColor(1);
+ $('palette-color-delete').onclick=()=>{
+  if(busy||selectedSlot<0)return;
+  activePalette().colors.splice(selectedSlot,1);paletteChanged();
+  $('palette-edit-swatches').children[selectedSlot]?.focus({preventScroll:true});
+ };
+ const paletteFormat='kami-sketch-palettes';
+ function exportPalettes(sets){
+  const data={format:paletteFormat,version:1,sets:sets.map(({name,colors})=>({name,colors}))};
+  download(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),'紙と画材.palette.json');
+ }
+ $('palette-export').onclick=()=>exportPalettes([activePalette()]);
+ $('palette-export-all').onclick=()=>exportPalettes(paletteLibrary.sets);
+ onFile('palette-import',async file=>{
+  if(file.size>4*1024*1024)throw Error('パレットJSONは4 MiB以下にしてください。');
+  const data=JSON.parse((await file.text()).replace(/^\uFEFF/,''));
+  if(data?.format!==paletteFormat||data.version!==1||!Array.isArray(data.sets)||!data.sets.length||
+    data.sets.some(set=>typeof set?.name!=='string'||!set.name.trim()||!Array.isArray(set.colors)||
+      set.colors.some(value=>typeof value!=='string'||!hex.test(value)))){
+   throw Error('紙と画材で書き出したパレットJSONを選んでください。');
+  }
+  for(const {name,colors} of data.sets)addPalette(name.trim(),colors);
+  paletteLibrary.activeId=paletteLibrary.sets.at(-data.sets.length).id;selectedSlot=-1;
+  paletteChanged();paletteStatus(data.sets.length+'件のセットを追加しました。');
+ });
  $('pick').onclick=()=>{picking=!checked($('pick'));$('pick').setAttribute('aria-pressed',String(picking));};
  for(const key of ['opacity','hardness','pencil-tip','nib','wet','pigment','water-paint','pencil-pressure','touch-draw','stabilize','marker-mix','water-mix'])$(key).oninput=()=>{toolUI();changed();};
  function setToolSize(value){
@@ -483,7 +610,7 @@
  function snapshot(){
   const p=drawing.paper.settings;
   return {format:'kami-sketch',version:1,width:drawing.width,height:drawing.height,dpi,mm:[...mm],active:drawing.active,
-   paper:{...p},texture:texture?.blob||null,palette:[...palette],
+   paper:{...p},texture:texture?.blob||null,palette:[...activePalette().colors],
    settings:{tool,color,size:toolSizes[tool],toolSizes:{...toolSizes},opacity:Number($('opacity').value),hardness:$('hardness').value,pencilTip:$('pencil-tip').value,
     nib:$('nib').value,wet:Number($('wet').value),pigment:Number($('pigment').value),waterPaint:$('water-paint').value,pencilPressure:Number($('pencil-pressure').value),touchDraw:$('touch-draw').checked,
     stabilize:$('stabilize').checked,markerMix:Number($('marker-mix').value),waterMix:Number($('water-mix').value)},
@@ -502,7 +629,7 @@
    const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.readAsDataURL(blob);
   });
  }
- async function readProject(raw){
+ async function readProject(raw,useColors=false){
   if(raw?.format!=='kami-sketch'||raw.version!==1||!Array.isArray(raw.layers)||!raw.layers.length||
     raw.layers.length>S.limits.layers||!S.validSize(raw.width,raw.height,raw.layers.length))throw Error('対応している制作データを選んでください。');
   const layers=[];
@@ -524,9 +651,9 @@
   drawing.reset(raw.width,raw.height,layers);texture=nextTexture;drawing.setPaper(settings,texture?.image||null);
   drawing.active=Math.round(cap(raw.active,0,layers.length-1,0));dpi=cap(raw.dpi,72,600,254);
   mm=Array.isArray(raw.mm)&&raw.mm.length===2&&raw.mm.every(x=>Number.isFinite(x)&&x>=10&&x<=500)?raw.mm:[raw.width/dpi*25.4,raw.height/dpi*25.4];
-  palette=savedPalette(raw.palette);
-  if(!palette.length)palette=[...defaults];
-  const b=raw.settings||{};tool=Object.hasOwn(S.modes,b.tool)?b.tool:'pencil';color=hex.test(b.color)?b.color:palette[0];
+  if(useColors&&Array.isArray(raw.palette))useProjectPalette(raw.palette);
+  const b=raw.settings||{};tool=Object.hasOwn(S.modes,b.tool)?b.tool:'pencil';
+  color=typeof b.color==='string'&&hex.test(b.color)?b.color:(activePalette().colors[0]??defaults[0]);
   toolSizes=Object.fromEntries(Object.entries(brushDefaults).map(([name,width])=>{
    const fallback=name===b.tool?cap(b.size,1,180,width):width;
    return [name,Math.round(cap(b.toolSizes?.[name],1,180,fallback))];
@@ -542,7 +669,7 @@
  }
  onFile('open-file',async file=>{
   if(file.size>96*1024*1024)throw Error('制作データは96 MiB以下にしてください。');
-  const raw=JSON.parse(await file.text());await readProject(raw);persistPalette();changed();$('file-dialog').close();
+  const raw=JSON.parse(await file.text());await readProject(raw,true);persistPalette();changed();$('file-dialog').close();
  });
  $('backup').onclick=async()=>{
   if(busy)return;busy=true;
@@ -583,16 +710,46 @@
  function loadAuto(){
   return new Promise((resolve,reject)=>{
    const t=storage.transaction('project'),s=t.objectStore('project');
-   const record=s.get('current'),revision=s.get('revision'),colors=s.get('palette');
-   t.oncomplete=()=>{storedRevision=revision.result||0;resolve({project:record.result,colors:savedPalette(colors.result)});};
+   const record=s.get('current'),revision=s.get('revision'),legacy=s.get('palette'),library=s.get('palette-library');
+   t.oncomplete=()=>{
+    storedRevision=revision.result||0;
+    resolve({project:record.result,legacy:savedPalette(legacy.result),library:library.result});
+   };
    t.onabort=()=>reject(t.error);
   });
  }
+ function loadPaletteLibrary(previous){
+  const record=previous.library;
+  const sets=record?.sets;
+  if(Array.isArray(sets)&&sets.length&&sets.every(set=>typeof set?.id==='string'&&
+    typeof set.name==='string'&&Array.isArray(set.colors))){
+   const activeId=sets.some(set=>set.id===record.activeId)?record.activeId:sets[0].id;
+   paletteLibrary={activeId,sets:sets.map(set=>({...set,colors:savedPalette(set.colors)}))};
+   paletteRevision=record.revision??0;
+   return;
+  }
+  const projectColors=savedPalette(previous.project?.palette);
+  activePalette().colors=previous.legacy.length?previous.legacy:projectColors.length?projectColors:[...defaults];
+  if(previous.legacy.length&&projectColors.length&&!colorsMatch(previous.legacy,projectColors)){
+   addPalette('作品のパレット',projectColors);
+  }
+  persistPalette();
+ }
  function persistPalette(){
   if(!storage||trial)return;
-  const t=storage.transaction('project','readwrite');
-  t.objectStore('project').put([...palette],'palette');
-  t.onabort=()=>status('パレットを端末に保存できませんでした。');
+  const snapshot={activeId:paletteLibrary.activeId,sets:paletteLibrary.sets.map(set=>({...set,colors:[...set.colors]}))};
+  paletteWriter=paletteWriter.then(()=>new Promise((resolve,reject)=>{
+   const t=storage.transaction('project','readwrite'),store=t.objectStore('project'),revision=store.get('palette-library');
+   let conflict=false;
+   revision.onsuccess=()=>{
+    if((revision.result?.revision??0)!==paletteRevision){conflict=true;t.abort();return;}
+    store.put({...snapshot,revision:paletteRevision+1},'palette-library');
+   };
+   t.oncomplete=()=>{paletteRevision++;resolve();};
+   t.onabort=()=>reject(new Error(conflict?'別のタブでパレットが更新されました。JSONに保存してから開き直してください。':'パレットを端末に保存できませんでした。'));
+  })).catch(error=>{
+   status(error.message);if($('palette-dialog').open)paletteStatus(error.message);
+  });
  }
  function changed(){
   if(booting||trial)return;
@@ -623,7 +780,7 @@
  document.addEventListener('visibilitychange',()=>{if(document.hidden){resetInput(true);save();}});
  if(trial){
   tool='water';color='#326b9e';dpi=254;mm=[90,62];
-  palette=[color,'#b96f80','#c9a655','#56887c',...defaults].slice(0,16);
+  activePalette().colors=[color,'#b96f80','#c9a655','#56887c',...defaults];
   $('size').value=toolSizes.water;$('wet').value=78;
   $('trial-tip').hidden=false;$('trial-link').textContent='作品へ戻る';
   $('trial-link').href=location.pathname;$('trial-link').removeAttribute('target');
@@ -642,8 +799,9 @@
    if(!trial){
     storage=await db();
     const previous=await loadAuto();
+    loadPaletteLibrary(previous);
     if(previous.project)await readProject(previous.project);
-    if(previous.colors.length){palette=previous.colors;paletteUI();}
+    else paletteUI();
    }
   }
   catch{status('自動保存データを開けませんでした。');}
