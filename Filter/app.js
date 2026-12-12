@@ -75,6 +75,7 @@
   function forgetDownload(){
     if(activeDownload)URL.revokeObjectURL(activeDownload);
     activeDownload=null;$('download').hidden=true;$('download').removeAttribute('href');
+    $('next-photo').hidden=true;
   }
   for(const [name,label,min,max,parent] of controls){
     const wrap=document.createElement('label'),range=document.createElement('input'),value=document.createElement('output');
@@ -225,7 +226,7 @@
     zoom=1;$('edit-tabs').hidden=false;$('crop-tools').disabled=false;views.forEach(b=>b.disabled=false);
     update();schedule();message('写真全体を使う場合も「切り抜く」で進めます。');
   }
-  async function open(file){
+  async function open(file,revealPreview=false){
     if(!file)return;
     if(file.size>40*1024*1024){message('40MB以下の写真を選んでください。');return}
     const token=++loadNumber,url=URL.createObjectURL(file);
@@ -233,11 +234,15 @@
     try{
       const image=new Image();
       await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src=url});
-      if(token===loadNumber)load(image,file.name||'写真');
+      if(token===loadNumber){
+        load(image,file.name||'写真');
+        if(revealPreview)$('stage').scrollIntoView({block:'nearest'});
+      }
     }catch{if(token===loadNumber)message('この画像を開けませんでした。JPEGまたはPNGに変換して試してください。')}
     finally{URL.revokeObjectURL(url)}
   }
-  $('photo').onchange=event=>{open(event.target.files[0]);event.target.value=''};
+  $('photo').onchange=event=>{open(event.target.files[0],true);event.target.value=''};
+  $('next-photo').onclick=()=>$('photo').click();
   $('stage').ondragover=event=>{event.preventDefault();$('stage').classList.add('dragging')};
   $('stage').ondragleave=()=>$('stage').classList.remove('dragging');
   $('stage').ondrop=event=>{event.preventDefault();$('stage').classList.remove('dragging');open(event.dataTransfer.files[0])};
@@ -630,6 +635,7 @@
       if(token!==loadNumber)return;
       forgetDownload();activeDownload=URL.createObjectURL(blob);
       const link=$('download');link.href=activeDownload;link.download=name;link.hidden=false;link.click();
+      $('next-photo').hidden=false;
       message('ダウンロードを開始しました。保存先はブラウザや「ファイル」アプリで確認できます。');
       geometricCache=null;
     }catch{message('保存用の画像を作れませんでした。長辺を短くして再試行してください。')}

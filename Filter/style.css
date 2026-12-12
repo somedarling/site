@@ -63,6 +63,8 @@ details{border-top:1px solid var(--line);margin-top:6px}
 .save-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 6px}
 .save{width:100%;margin-top:9px}
 .download{display:block;margin-top:6px;text-align:center}
+.next-photo{width:100%;margin-top:8px;background:var(--tint);color:var(--accent);font-weight:650}
+.next-photo:hover:not(:disabled){background:#d3e6da}
 .history{justify-content:flex-end}
 footer{padding:0 25px 24px}
 footer span{margin-left:10px}
