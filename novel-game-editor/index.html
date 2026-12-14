@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="ja">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <meta name="theme-color" content="#f6f2e9">
+ <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; font-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+ <title>綴り | ノベルゲーム制作</title>
+ <link rel="stylesheet" href="./style.css">
+ <script src="./model.js" defer></script>
+ <script src="./example.js" defer></script>
+ <script src="./storage.js" defer></script>
+ <script src="./media.js" defer></script>
+ <script src="./media-editor.js" defer></script>
+ <script src="./reader.js" defer></script>
+ <script src="./pack.js" defer></script>
+ <script src="./zip.js" defer></script>
+ <script src="./export.js" defer></script>
+ <script src="./editor.js" defer></script>
+</head>
+<body>
+ <header class="topbar">
+  <div class="brand"><span class="brand-mark" aria-hidden="true">綴</span><h1>綴り <span>ノベルゲーム制作</span></h1></div>
+  <div class="top-actions">
+   <button type="button" disabled id="media-open">素材</button>
+   <button type="button" disabled id="backup">バックアップ</button>
+   <button type="button" disabled id="restore">復元</button>
+   <button type="button" disabled id="export-game">作品ZIPを書き出す</button>
+   <button type="button" disabled id="preview" class="primary">▶ プレビュー</button>
+   <input id="backup-file" type="file" accept=".json,.tsuzuri,application/json,application/octet-stream" hidden>
+  </div>
+ </header>
+ <main id="studio" aria-busy="true" inert>
+  <section class="project-bar" aria-label="プロジェクト">
+   <label class="project-picker">作品<select id="works" aria-label="作品を選ぶ"></select></label>
+   <button type="button" id="new-work">＋ 新規作品</button>
+   <button type="button" id="work-settings">作品名・管理</button>
+   <p id="save-status" role="status">読み込み中…</p>
+  </section>
+  <div class="workspace">
+   <aside class="panel outline" aria-labelledby="outline-title">
+    <div class="section-head"><h2 id="outline-title">章とシーン</h2><button id="add-chapter" class="quiet" type="button">＋ 章</button></div>
+    <div id="chapters" class="chapter-list"></div>
+    <button id="add-scene" class="outline-add" type="button">＋ 選択中の章にシーン</button>
+   </aside>
+   <section class="panel manuscript" aria-labelledby="scene-title">
+    <div class="section-head manuscript-head">
+     <div><p id="chapter-label" class="eyebrow"></p><h2 id="scene-title">原稿</h2></div>
+     <button type="button" id="structure">章・シーンを整理</button>
+    </div>
+    <div class="page-bar">
+     <span id="page-count"></span>
+     <div id="pages" class="page-list" aria-label="ページ一覧"></div>
+     <button id="add-page" class="quiet" type="button">＋ ページ</button>
+    </div>
+    <div class="writing">
+     <label class="speaker-field">話者名 <span>任意</span><input id="speaker" placeholder="地の文は空欄" maxlength="100"></label>
+     <div class="editor-toolbar">
+      <label for="body">本文</label>
+      <div class="inline-actions">
+       <button id="paste" type="button">一括貼り付け</button>
+       <button id="add-ruby" type="button">ルビ</button>
+       <button id="split-page" type="button">分割</button>
+       <button id="merge-page" type="button">次と結合</button>
+      </div>
+     </div>
+     <textarea id="body" spellcheck="false" placeholder="ここに本文を書きます。改行や空行もそのまま表示されます。"></textarea>
+     <div class="writing-footer">
+      <span id="char-count"></span>
+      <div class="inline-actions">
+       <button id="page-up" class="quiet" type="button" aria-label="ページを前へ移動">← 移動</button>
+       <button id="page-down" class="quiet" type="button" aria-label="ページを後ろへ移動">移動 →</button>
+       <button id="remove-page" class="quiet danger" type="button">削除</button>
+      </div>
+     </div>
+    </div>
+   </section>
+   <aside class="panel settings" aria-label="表示と分岐">
+    <div class="section-head"><h2>表示と分岐</h2></div>
+    <section class="setting-block">
+     <h3>作品の表示</h3>
+     <div class="paired">
+      <label>形式<select id="layout"><option value="adv">ADV</option><option value="nvl">NVL</option></select></label>
+      <label>文字組み<select id="direction"><option value="horizontal">横書き</option><option value="vertical">縦書き</option></select></label>
+     </div>
+    </section>
+    <section class="setting-block">
+     <div class="setting-head"><h3>タイトルと文字窓</h3><button id="appearance" class="quiet" type="button">設定</button></div>
+    </section>
+    <section class="setting-block">
+     <div class="setting-head"><h3>このページの演出</h3><button id="edit-cues" class="quiet" type="button">設定</button></div>
+     <p class="subtle" id="cue-summary"></p>
+    </section>
+    <section class="setting-block">
+     <div class="setting-head"><h3>このページの選択肢</h3><button id="add-choice" class="quiet" type="button">＋ 追加</button></div>
+     <p id="no-choices" class="subtle">選択肢を置くと、読者が行き先を選べます。</p>
+     <div id="choices" class="choice-list"></div>
+    </section>
+    <section class="setting-block">
+     <h3>シーンの終わり</h3>
+     <label for="exit-type" class="sr-only">シーン末尾の移動</label>
+     <select id="exit-type"><option value="next">一覧順に次のシーンへ</option><option value="jump">シーンを指定する</option><option value="end">ここで終了</option></select>
+     <label id="exit-label" hidden>移動先<select id="exit-target"></select></label>
+    </section>
+    <section class="setting-block checks">
+     <div class="setting-head"><h3>分岐の確認</h3><span id="issue-count" class="badge"></span></div>
+     <div id="issues"></div>
+    </section>
+   </aside>
+  </div>
+ </main>
+
+ <dialog id="form-dialog" class="form-dialog" aria-labelledby="form-title">
+  <form id="modal-form">
+   <div class="section-head"><h2 id="form-title"></h2><button class="icon" id="close-form" type="button" aria-label="閉じる">×</button></div>
+   <div id="form-body"></div>
+   <div id="form-actions" class="dialog-actions"></div>
+  </form>
+ </dialog>
+ <dialog id="media-dialog" class="form-dialog" aria-labelledby="media-title">
+  <div class="modal-content">
+   <div class="section-head"><h2 id="media-title">素材</h2><button id="media-close" type="button" aria-label="閉じる">×</button></div>
+   <div class="media-tools">
+    <label>種類<select id="media-type"><option value="background">背景</option><option value="sprite">立ち絵</option><option value="cg">イベントCG</option><option value="bgm">BGM</option><option value="se">効果音</option><option value="font">フォント</option></select></label>
+    <button id="media-pick" type="button">＋ ファイルを登録</button>
+    <label class="check-row"><input id="media-unused" type="checkbox">未使用のみ</label>
+    <input id="media-files" type="file" multiple hidden>
+   </div>
+   <p id="media-status" class="subtle" role="status"></p>
+   <div id="media-list" class="media-list"></div>
+  </div>
+ </dialog>
+ <dialog id="export-dialog" class="form-dialog" aria-labelledby="export-title">
+  <div class="modal-content">
+   <div class="section-head"><h2 id="export-title">完成作品の書き出し</h2><button id="export-close" type="button" aria-label="閉じる">×</button></div>
+   <div class="export-content">
+    <p id="export-message" role="status"></p>
+    <a id="export-download" download hidden>作品ZIPを保存</a>
+   </div>
+  </div>
+ </dialog>
+ <dialog id="reader" class="reader-dialog" aria-labelledby="reader-title">
+  <header class="reader-header">
+   <div><h2 id="reader-title" tabindex="-1"></h2><p id="reader-location"></p></div>
+   <button id="reader-close" type="button">編集に戻る</button>
+  </header>
+  <div id="reader-stage" class="reader-stage">
+   <img class="reader-image reader-background" id="reader-background" alt="" hidden>
+   <div class="reader-cast" aria-hidden="true"><img id="reader-left" alt="" hidden><img id="reader-center" alt="" hidden><img id="reader-right" alt="" hidden></div>
+   <img class="reader-image reader-cg" id="reader-cg" alt="" hidden>
+   <div class="reader-transition" aria-hidden="true"></div>
+   <section class="title-screen" id="title-screen" hidden>
+    <p id="title-subtitle"></p><h3 id="title-name"></h3>
+    <button id="title-start" type="button">はじめから</button>
+    <button id="title-continue" type="button">つづきから</button>
+    <button id="title-load" type="button">ロード</button>
+   </section>
+   <div id="reader-paper" class="reader-paper">
+    <p id="reader-speaker" class="reader-speaker"></p>
+    <div id="reader-text" class="reader-text" tabindex="0" aria-label="本文"></div>
+    <div id="reader-choices" class="reader-choices" aria-label="選択肢" hidden></div>
+   </div>
+  </div>
+  <footer class="reader-footer" id="reader-navigation">
+   <button id="reader-prev" type="button">← 戻る</button>
+   <button id="reader-start" type="button">冒頭から</button>
+   <button id="reader-next" type="button">次へ →</button>
+  </footer>
+  <div id="reader-tools" class="reader-tools">
+   <button id="reader-show-title" type="button">タイトル</button>
+   <button id="reader-slots" type="button">セーブ・ロード</button>
+   <button id="reader-log" type="button">バックログ</button>
+   <button id="reader-auto" type="button" aria-pressed="false">オート</button>
+   <button id="reader-skip" type="button" aria-pressed="false">既読スキップ</button>
+   <button id="reader-settings" type="button">再生設定</button>
+   <button id="reader-full" type="button">全画面</button>
+  </div>
+  <p id="reader-status" class="reader-status" role="status"></p>
+ </dialog>
+ <dialog id="reader-panel" class="form-dialog reader-panel" aria-labelledby="reader-panel-title">
+  <div class="modal-content">
+   <div class="section-head"><h2 id="reader-panel-title"></h2><button id="reader-panel-close" type="button" aria-label="閉じる">×</button></div>
+   <div id="reader-panel-body"></div>
+  </div>
+ </dialog>
+</body>
+</html>
