@@ -6,16 +6,17 @@
  <meta name="theme-color" content="#f6f2e9">
  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; font-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
  <title>綴り | ノベルゲーム制作</title>
- <link rel="stylesheet" href="./style.css">
+ <link rel="stylesheet" href="./style.css?v=2">
  <script src="./model.js" defer></script>
  <script src="./example.js" defer></script>
  <script src="./storage.js" defer></script>
- <script src="./media.js" defer></script>
- <script src="./media-editor.js" defer></script>
- <script src="./reader.js" defer></script>
+ <script src="./media.js?v=2" defer></script>
+ <script src="./media-editor.js?v=2" defer></script>
+ <script src="./transitions.js?v=2" defer></script>
+ <script src="./reader.js?v=2" defer></script>
  <script src="./pack.js" defer></script>
  <script src="./zip.js" defer></script>
- <script src="./export.js" defer></script>
+ <script src="./export.js?v=2" defer></script>
  <script src="./editor.js" defer></script>
 </head>
 <body>
@@ -80,7 +81,7 @@
     <section class="setting-block">
      <h3>作品の表示</h3>
      <div class="paired">
-      <label>形式<select id="layout"><option value="adv">ADV</option><option value="nvl">NVL</option></select></label>
+      <label>文字ウィンドウ<select id="layout"><option value="adv">下部</option><option value="nvl">全面</option></select></label>
       <label>文字組み<select id="direction"><option value="horizontal">横書き</option><option value="vertical">縦書き</option></select></label>
      </div>
     </section>
@@ -145,21 +146,23 @@
    <button id="reader-close" type="button">編集に戻る</button>
   </header>
   <div id="reader-stage" class="reader-stage">
-   <img class="reader-image reader-background" id="reader-background" alt="" hidden>
-   <div class="reader-cast" aria-hidden="true"><img id="reader-left" alt="" hidden><img id="reader-center" alt="" hidden><img id="reader-right" alt="" hidden></div>
-   <img class="reader-image reader-cg" id="reader-cg" alt="" hidden>
-   <div class="reader-transition" aria-hidden="true"></div>
-   <section class="title-screen" id="title-screen" hidden>
-    <p id="title-subtitle"></p><h3 id="title-name"></h3>
-    <button id="title-start" type="button">はじめから</button>
-    <button id="title-continue" type="button">つづきから</button>
-    <button id="title-load" type="button">ロード</button>
-   </section>
-   <div id="reader-paper" class="reader-paper">
-    <p id="reader-speaker" class="reader-speaker"></p>
-    <div id="reader-text" class="reader-text" tabindex="0" aria-label="本文"></div>
-    <div id="reader-choices" class="reader-choices" aria-label="選択肢" hidden></div>
+   <div class="reader-frame">
+    <img class="reader-image reader-background" id="reader-background" alt="" hidden>
+    <div class="reader-cast" aria-hidden="true"><img id="reader-left" alt="" hidden><img id="reader-center" alt="" hidden><img id="reader-right" alt="" hidden></div>
+    <img class="reader-image reader-cg" id="reader-cg" alt="" hidden>
+    <section class="title-screen" id="title-screen" hidden>
+     <p id="title-subtitle"></p><h3 id="title-name"></h3>
+     <button id="title-start" type="button">はじめから</button>
+     <button id="title-continue" type="button">つづきから</button>
+     <button id="title-load" type="button">ロード</button>
+    </section>
+    <div id="reader-paper" class="reader-paper">
+     <p id="reader-speaker" class="reader-speaker"></p>
+     <div id="reader-text" class="reader-text" tabindex="0" aria-label="本文"></div>
+     <div id="reader-choices" class="reader-choices" aria-label="選択肢" hidden></div>
+    </div>
    </div>
+   <div class="reader-transition" aria-hidden="true"></div>
   </div>
   <footer class="reader-footer" id="reader-navigation">
    <button id="reader-prev" type="button">← 戻る</button>

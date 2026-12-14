@@ -16,6 +16,15 @@ const NovelMedia = (() => {
   const suffix=extension[file.name.split('.').pop().toLowerCase()];
   return types[type].includes(file.type) ? file.type : types[type].includes(suffix) ? suffix : '';
  }
+ const effects=[
+  ['フェード',{'fade-in':'フェードイン','fade-out':'フェードアウト',black:'暗転（黒）',white:'明転（白）',color:'色を挟んで切り替え'}],
+  ['重なり', {crossfade:'クロスフェード'}],
+  ['ワイプ',{'wipe-left':'ワイプ ←','wipe-right':'ワイプ →','wipe-up':'ワイプ ↑','wipe-down':'ワイプ ↓','wipe-circle':'ワイプ（円形）'}],
+  ['スライド',{'slide-left':'スライド ←','slide-right':'スライド →','slide-up':'スライド ↑','slide-down':'スライド ↓'}],
+  ['アクセント',{flash:'フラッシュ',shake:'シェイク（画面の揺れ）'}]
+ ];
+ const effectLabels=Object.assign({},...effects.map(([,options])=>options));
+ const coloredEffects=['fade-in','fade-out','color','flash'];
  const defaults={
   titleScreen:{subtitle:'',background:''},
   appearance:{font:'',size:20,text:'#fff2e1',window:'#24201d',opacity:94},
@@ -55,7 +64,8 @@ const NovelMedia = (() => {
   if (!check(work.titleScreen.background,'background')||!check(work.appearance.font,'font')) throw Error('作品設定に必要な素材がありません。');
   for (const ch of work.chapters) for (const s of ch.scenes) for (const p of s.pages) for(const cue of p.cues) {
    const valid=cue&&((Object.hasOwn(slots,cue.type)&&check(cue.asset,slots[cue.type])) ||
-    (cue.type==='transition'&&['fade-in','fade-out','black'].includes(cue.effect)));
+    (cue.type==='transition'&&Object.hasOwn(effectLabels,cue.effect)&&
+     (cue.color===undefined||(coloredEffects.includes(cue.effect)&&/^#[0-9a-f]{6}$/i.test(cue.color)))));
    if (!valid) throw Error('ページ演出の素材または効果が不正です。');
   }
  }
@@ -95,5 +105,5 @@ const NovelMedia = (() => {
   if (offset!==file.size) throw Error('バックアップの素材データに不一致があります。');
   return {work,entries};
  }
- return {types,labels,slots,mime,normalize,used,apply,validateAssets,download,unpack};
+ return {types,labels,slots,effects,effectLabels,coloredEffects,mime,normalize,used,apply,validateAssets,download,unpack};
 })();

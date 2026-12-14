@@ -2,11 +2,10 @@
 
 const MediaEditor = (() => {
  const $=id=>document.getElementById(id), dialog=$('media-dialog');
- const {types,labels,slots}=NovelMedia;
+ const {types,slots,effects,effectLabels,coloredEffects}=NovelMedia;
  const node=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text??''});
  const choice=(value,label)=>new Option(label,value);
  const names={background:'背景',cg:'イベントCG',left:'立ち絵・左',center:'立ち絵・中央',right:'立ち絵・右',bgm:'BGM',se:'効果音'};
- const effects={'fade-in':'フェードイン','fade-out':'フェードアウト',black:'暗転'};
  const displayName=a=>a.type==='sprite'?[a.character,a.expression].filter(Boolean).join('／')||a.name:a.name;
  let current, commit, form, pending=false;
  function mediaSelect(work,type,value,inherit=false) {
@@ -95,8 +94,50 @@ const MediaEditor = (() => {
   finally{controls(false);render();}
  };
  function summarize(page){
-  const result=page.cues.map(c=>c.type==='transition'?effects[c.effect]:names[c.type]).filter(Boolean);
+  const result=page.cues.map(c=>c.type==='transition'?effectLabels[c.effect]:names[c.type]).filter(Boolean);
   $('cue-summary').textContent=result.length?result.join('・'):'演出の変更なし';
+ }
+ function transitionPicker(saved){
+  const transition=node('select');
+  transition.add(choice('','カット（即時切り替え）'));
+  for(const [name,options] of effects){
+   const group=node('optgroup');group.label=name;
+   for(const [effect,text] of Object.entries(options))group.append(choice(effect,text));
+   transition.append(group);
+  }
+  transition.value=saved?.effect??'';
+  const color=input('color','#0b0807'), colorField=label('画面を染める色',color);
+  const swatches=new Map();
+  if(saved?.color)swatches.set(saved.effect,saved.color);
+  const sample=node('div'), frame=node('div'), overlay=node('div'), caption=node('span');
+  sample.className='transition-sample';frame.className='transition-sample-frame';overlay.className='reader-transition';
+  sample.setAttribute('aria-hidden','true');
+  frame.append(caption);sample.append(frame,overlay);
+  const replay=node('button','サンプルを見る');replay.type='button';
+  let running;
+  const setScene=next=>{frame.dataset.scene=next?'night':'day';caption.textContent=next?'場面 B · 夜':'場面 A · 昼';};
+  const cue=()=>transition.value?{type:'transition',effect:transition.value,
+   ...(colorField.hidden?{}:{color:color.value})}:null;
+  function play(){
+   running?.abort();setScene(false);
+   running=new AbortController();
+   const {signal}=running;
+   requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    NovelTransitions.play(cue(),frame,overlay,()=>setScene(true),signal).catch(()=>{if(!signal.aborted)setScene(true);});
+   }));
+  }
+  function update(){
+   const effect=transition.value;
+   colorField.hidden=!coloredEffects.includes(effect);
+   color.value=swatches.get(effect)??(effect==='flash'?'#ffffff':effect==='color'?'#514178':'#0b0807');
+  }
+  replay.onclick=play;
+  transition.onchange=()=>{update();play();};
+  color.onchange=()=>{swatches.set(transition.value,color.value);play();};
+  update();setScene(false);
+  const controls=node('div');controls.className='transition-options';
+  controls.append(label('画面切り替え',transition),colorField,sample,replay);
+  return {controls,cue,stop:()=>running?.abort()};
  }
  $('edit-cues').onclick=()=>{
   const {work,page}=current();
@@ -105,15 +146,13 @@ const MediaEditor = (() => {
    const select=mediaSelect(work,type,selected.get(slot)?.asset??'inherit',true);
    fields.push(label(names[slot],select));return [slot,select];
   });
-  const transition=node('select');transition.add(choice('','なし'));
-  for(const [effect,name] of Object.entries(effects))transition.add(choice(effect,name));
-  transition.value=selected.get('transition')?.effect??'';
-  fields.push(label('画面効果',transition));
-  form('このページの演出',fields,()=>{
+  const transition=transitionPicker(selected.get('transition'));
+  form('このページの演出',[transition.controls,...fields],()=>{
    page.cues=controls.filter(([,select])=>select.value!=='inherit').map(([type,select])=>({type,asset:select.value}));
-   if(transition.value)page.cues.push({type:'transition',effect:transition.value});
+   const cue=transition.cue();
+   if(cue)page.cues.push(cue);
    summarize(page);commit();
-  });
+  },'保存',[],transition.stop);
  };
  $('appearance').onclick=()=>{
   const {work}=current(), a=work.appearance,t=work.titleScreen;

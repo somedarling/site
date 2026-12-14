@@ -3,7 +3,7 @@
 const NovelReader = (() => {
  const $=id=>document.getElementById(id), dialog=$('reader'), stage=$('reader-stage');
  const text=$('reader-text'), choices=$('reader-choices'), panel=$('reader-panel');
- const transitionLayer=stage.querySelector('.reader-transition');
+ const frame=stage.querySelector('.reader-frame'), transitionLayer=stage.querySelector('.reader-transition');
  const sound={bgm:new Audio(),se:new Audio()};
  sound.bgm.loop=true;
  const defaults={speed:0,bgm:.67,se:.75};
@@ -15,8 +15,7 @@ const NovelReader = (() => {
  let timer,typing,outgoing,automatic='',currentRead=false,visitsSinceMark=0;
  const node=(tag,s)=>Object.assign(document.createElement(tag),{textContent:s??''});
  const button=(s,action)=>Object.assign(node('button',s),{type:'button',onclick:action});
- const reducedMotion=()=>matchMedia('(prefers-reduced-motion:reduce)').matches;
- const effectFor=cues=>cues.find(c=>c.type==='transition')?.effect;
+ const effectFor=cues=>cues.find(c=>c.type==='transition');
  const exists=pos=>!!graph.byScene.get(pos?.scene)?.pages.has(pos.page);
  const locator=pos=>graph.byScene.get(pos.scene);
  const pageAt=pos=>locator(pos).scene.pages[locator(pos).pages.get(pos.page)];
@@ -109,25 +108,43 @@ const NovelReader = (() => {
    urls.delete(id);url.then(value=>{if(value)URL.revokeObjectURL(value);});
   }
  }
- function paintMedia(version,playSE,cues){
+ async function prepareVisuals(active){
+  const ids=new Set(visualSlots.filter(slot=>{
+   const current=$('reader-'+slot);
+   return current.dataset.asset!==active[slot]||current.hidden;
+  }).map(slot=>active[slot]).filter(Boolean));
+  return new Map(await Promise.all([...ids].map(async id=>{
+   const url=await assetURL(id);
+   if(!url)return [id,null];
+   const image=new Image();image.src=url;
+   try{await image.decode();return [id,url];}
+   catch{return [id,null];}
+  })));
+ }
+ function trimMedia(){
+  const active=onTitle?{background:work.titleScreen.background}:state;
+  trimURLs(new Set([...Object.values(active),wanted.se,work.appearance.font].filter(Boolean)));
+ }
+ function paintMedia(version,playSE,cues,prepared){
   const active=onTitle?{background:work.titleScreen.background}:state;
   for(const slot of visualSlots){
    const image=$('reader-'+slot), id=active[slot];
-   if(!id){
-    image.removeAttribute('src');image.hidden=true;image.dataset.asset='';continue;
-   }
-   if(image.dataset.asset===id&&!image.hidden)continue;
-   assetURL(id).then(url=>{
+   const apply=url=>{
     if(version!==renderVersion||!showing)return;
     image.hidden=!url;image.dataset.asset=url?id:'';
-    if(url)image.src=url;
-   });
+    if(url)image.src=url;else image.removeAttribute('src');
+   };
+   if(!id)apply(null);
+   else if(image.dataset.asset!==id||image.hidden){
+    if(prepared?.has(id))apply(prepared.get(id));
+    else assetURL(id).then(apply);
+   }
   }
   const se=playSE?cues.find(c=>c.type==='se')?.asset:'';
   setAudio('bgm',active.bgm||'',version);
   // Each effect plays only when the reader advances into the page.
   setAudio('se',se||'',version,true);
-  trimURLs(new Set([...Object.values(active),se,work.appearance.font].filter(Boolean)));
+  if(!outgoing)trimMedia();
  }
  function appearance(){
   const a=work.appearance;
@@ -195,7 +212,7 @@ const NovelReader = (() => {
   choices.hidden=!!typing||!position||onTitle||Boolean(finished)||Novel.advance(graph,position).type!=='choice';
   $('reader-next').disabled=onTitle||Boolean(finished)||(!typing&&!choices.hidden);
  }
- function render(effect=false) {
+ function render(entering=false,prepared) {
   const version=++renderVersion;
   stopTyping();
   const page=!onTitle&&exists(position)?pageAt(position):null;
@@ -228,34 +245,41 @@ const NovelReader = (() => {
   }
   $('reader-prev').disabled=!finished&&!history.length;
   $('reader-next').textContent=transition?.type==='end'?'読み終える':'次へ →';
-  syncChoices();paintMedia(version,effect,cues);
-  transitionLayer.getAnimations().forEach(a=>a.cancel());
-  const flash=effect&&effectFor(cues);
-  if((flash==='fade-in'||flash==='black')&&!reducedMotion()){
-   const frames=flash==='fade-in'?[1,0]:[1,1,0];
-   transitionLayer.animate(frames.map(opacity=>({opacity})),{duration:flash==='black'?540:380,easing:'ease-out'});
-  }
+  syncChoices();paintMedia(version,entering,cues,prepared);
   schedule();
  }
  function cancelTransition(){
   const active=outgoing;outgoing=null;
-  active?.cancel();
+  active?.abort();
+ }
+ function enterPage(target,initial=false){
+  const cues=pageAt(target).cues, cue=effectFor(cues);
+  const active=NovelMedia.apply(initial?{}:state,cues);
+  let changed=false;
+  const change=prepared=>{
+   changed=true;
+   if(!initial)history.push({position,state});
+   onTitle=false;position=target;state=active;
+   saveContinue();render(true,prepared);
+  };
+  if(!cue||NovelTransitions.reducedMotion()){change();return;}
+  const pending=new AbortController(), {signal}=pending;
+  outgoing=pending;
+  (async()=>{
+   const prepared=await prepareVisuals(active);
+   if(signal.aborted)return;
+   await NovelTransitions.play(cue,frame,transitionLayer,()=>change(prepared),signal);
+  })().catch(()=>{
+   if(!signal.aborted&&!changed)change();
+  }).finally(()=>{
+   if(outgoing!==pending)return;
+   outgoing=null;trimMedia();schedule();
+  });
  }
  function move(next) {
   if (next.type==='choice'||outgoing) return;
   if (next.type!=='page') {finished=next.type;stopRun();saveContinue();render();return;}
-  const change=()=>{
-   history.push({position,state});position=next.position;
-   state=NovelMedia.apply(state,pageAt(position).cues);
-   saveContinue();render(true);
-  };
-  if(effectFor(pageAt(next.position).cues)==='fade-out'&&!reducedMotion()){
-   const anim=transitionLayer.animate([{opacity:0},{opacity:1}],{duration:320,fill:'forwards',easing:'ease-in'});
-   outgoing=anim;
-   anim.finished.then(()=>{
-    if(outgoing===anim){cancelTransition();change();}
-   }).catch(()=>{});
-  }else change();
+  enterPage(next.position);
  }
  function next(){
   if(onTitle||finished||outgoing)return;
@@ -264,9 +288,8 @@ const NovelReader = (() => {
   move(Novel.advance(graph,position));
  }
  function start(){
-  cancelTransition();grantAudio();stopRun();history=[];finished=null;onTitle=false;
-  position=Novel.enter(graph.scenes[0]);state=NovelMedia.apply({},pageAt(position).cues);
-  saveContinue();render(true);
+  cancelTransition();grantAudio();stopRun();history=[];finished=null;
+  enterPage(Novel.enter(graph.scenes[0]),true);
  }
  function showTitle(){
   if(!onTitle&&position)saveContinue();
@@ -326,6 +349,7 @@ const NovelReader = (() => {
   cancelTransition();
   if(finished){finished=null;render();return;}
   if(history.length){const last=history.pop();position=last.position;state=last.state;stopRun();saveContinue();render();}
+  else{trimMedia();schedule();}
  };
  $('reader-start').onclick=start;
  $('reader-next').onclick=next;

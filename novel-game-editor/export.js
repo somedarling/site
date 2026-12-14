@@ -1,7 +1,7 @@
 'use strict';
 
 const NovelExport = (() => {
- const resources=['model.js','media.js','pack.js','reader.js','player.js'];
+ const resources=['model.js','media.js','pack.js','transitions.js','reader.js','player.js'];
  const blob=(content,type='text/plain;charset=utf-8')=>new Blob([content],{type});
  async function read(name){
   const result=await fetch('./'+name);
