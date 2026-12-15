@@ -73,8 +73,10 @@
     update();
   }
   function forgetDownload(){
+    $('export-result').hidden=true;
+    $('export-preview').removeAttribute('src');$('download').removeAttribute('href');
     if(activeDownload)URL.revokeObjectURL(activeDownload);
-    activeDownload=null;$('download').hidden=true;$('download').removeAttribute('href');
+    activeDownload=null;
     $('next-photo').hidden=true;
   }
   for(const [name,label,min,max,parent] of controls){
@@ -184,9 +186,11 @@
     $('stamp-custom-wrap').hidden=settings.stampColor!=='custom';
     $('stamp-custom').value=settings.stampCustom;
     for(const button of stampColors)button.setAttribute('aria-pressed',String(button.dataset.stampColor===settings.stampColor));
-    $('format-wrap').hidden=stamp;$('border-wrap').hidden=stamp;
-    $('save').textContent=stamp?'透過PNGを保存':'画像を保存';
-    $('quality-wrap').hidden=stamp||settings.format!=='jpeg';
+    const jpeg=settings.format==='jpeg';
+    $('border-wrap').hidden=stamp;
+    $('save').textContent=jpeg?'JPGを保存':stamp?'透過PNGを保存':'PNGを保存';
+    $('quality-wrap').hidden=!jpeg;
+    $('stamp-jpg-note').hidden=!(stamp&&jpeg);
     $('undo').disabled=step===0;$('redo').disabled=step===stack.length-1;
     $('edit-corners').setAttribute('aria-pressed',String(corners&&!rectangle));
     $('crop-rectangle').setAttribute('aria-pressed',String(corners&&rectangle));
@@ -619,10 +623,10 @@
   $('save').onclick=async()=>{
     if(!source||!rendered||saving)return;
     saving=true;$('editor').disabled=true;$('crop-tools').disabled=true;$('left').disabled=$('right').disabled=true;
-    const format=settings.stampEnabled?'png':settings.format;
+    const {format,stampEnabled}=settings;
     const token=loadNumber,mime='image/'+format,quality=Number(settings.quality);
     const suffix=format==='jpeg'?'jpg':'png';
-    const name=filename.replace(/\.[^.]+$/,'')+(settings.stampEnabled?'-切手.':'-補正.')+suffix;
+    const name=filename.replace(/\.[^.]+$/,'')+(stampEnabled?'-切手.':'-補正.')+suffix;
     message('保存用の画像を作成しています…');
     try{
       await new Promise(resolve=>setTimeout(resolve,30));
@@ -630,12 +634,22 @@
       const max=Number(settings.size),output=canvas(1,1);
       const image=renderImage(max,true,false);
       drawSignature(output,compose(output,image,max));image.width=0;image.height=0;
+      if(stampEnabled&&format==='jpeg'){
+        const draw=ctx(output);
+        draw.globalCompositeOperation='destination-over';
+        draw.fillStyle='#fff';draw.fillRect(0,0,output.width,output.height);
+      }
       const blob=await new Promise(resolve=>output.toBlob(resolve,mime,quality));
+      output.width=0;output.height=0;
       if(!blob||blob.type!==mime)throw Error('encoding');
       if(token!==loadNumber)return;
       forgetDownload();activeDownload=URL.createObjectURL(blob);
-      const link=$('download');link.href=activeDownload;link.download=name;link.hidden=false;link.click();
-      $('next-photo').hidden=false;
+      const preview=$('export-preview'),link=$('download');
+      preview.classList.toggle('transparent',stampEnabled&&format==='png');
+      preview.src=activeDownload;link.href=activeDownload;link.download=name;
+      $('export-info').textContent=name+'（'+Math.max(1,Math.round(blob.size/1024)).toLocaleString('ja-JP')+' KB）';
+      $('export-result').hidden=false;$('next-photo').hidden=false;
+      link.click();
       message('ダウンロードを開始しました。保存先はブラウザや「ファイル」アプリで確認できます。');
       geometricCache=null;
     }catch{message('保存用の画像を作れませんでした。長辺を短くして再試行してください。')}
