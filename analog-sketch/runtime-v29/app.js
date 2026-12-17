@@ -187,7 +187,7 @@
    wetTimer=0;
    const now=performance.now();
    // Pen input takes priority over the next small diffusion step.
-   if(!busy&&now-lastInput>=28){
+   if(!busy&&!colorAdjustDialog.open&&now-lastInput>=28){
     if(drawing.wetPulse(now,9)){
      changed();
      if($('layer-dialog').open&&!thumbnailTimer)thumbnailTimer=setTimeout(()=>{
@@ -214,19 +214,19 @@
    button.setAttribute('aria-pressed',String(Number(button.dataset.simpleOpacity)===simpleOpacity));
   }
  }
- const layerMenu=$('layer-menu'), transformDialog=$('transform-dialog');
+ const layerMenu=$('layer-menu'), transformDialog=$('transform-dialog'), colorAdjustDialog=$('layer-color-dialog');
  let menuIndex=0, transformOrigin=null, transformSample=null, startingOpacity=null;
  function layersUI({reveal=false}={}){
   const list=$('layer-list'), scroll=list.scrollTop;
   const rows=drawing.layers.map((layer,i)=>{
    const cell=document.createElement('div');cell.className='layer-row';
    const button=document.createElement('button');
-   const thumb=layer.image?S.canvas(52,38):document.createElement('span');
+   const thumb=drawing.layerRasters(layer).length?S.canvas(52,38):document.createElement('span');
    thumb.className='layer-thumb';thumb.dataset.layerIndex=i;thumb.setAttribute('aria-hidden','true');
    cell.dataset.layerIndex=i;
    const name=document.createElement('span');name.className='layer-name';name.textContent=layer.name;
    const blend=document.createElement('small');
-   blend.textContent=[blendLabels[layer.blend],layer.clipped?'クリップ':'',layer.alphaLock?'ロック':''].filter(Boolean).join(' · ');
+   blend.textContent=[layer.parts?'外観保持':blendLabels[layer.blend],layer.clipped?'クリップ':'',layer.alphaLock?'ロック':''].filter(Boolean).join(' · ');
    button.type='button';button.append(thumb,name,blend);button.setAttribute('aria-pressed',String(drawing.active===i));
    button.onclick=()=>{if(drawing.active!==i)dryMedia();drawing.active=i;layersUI();changed();};
    const visibility=document.createElement('button');
@@ -252,13 +252,14 @@
   const active=drawing.layers[drawing.active];
   $('layer-opacity').value=Math.round(active.opacity*100);
   $('layer-blend').value=active.blend;
+  $('layer-blend').disabled=$('layer-opacity').disabled=!!active.parts;
   $('layer-up').disabled=drawing.active===drawing.layers.length-1;
   $('layer-down').disabled=drawing.active===0;
   if($('layer-dialog').open)paintLayerThumbnails();
  }
  function paintLayerThumbnails(){
   for(const thumb of $('layer-list').querySelectorAll('canvas')){
-   const {image}=drawing.layers[Number(thumb.dataset.layerIndex)];
+   const image=drawing.layerRasters(drawing.layers[Number(thumb.dataset.layerIndex)]).at(-1);
    if(!image)continue;
    const scale=Math.min(thumb.width/image.width,thumb.height/image.height);
    const w=image.width*scale,h=image.height*scale,ctx=thumb.getContext('2d');
@@ -378,6 +379,7 @@
    cursor={id,type,pan:true,point:coordinates(event),camera:{...camera}};
   }else if(inside(point)){
    const activeLayer=drawing.layers[drawing.active];
+   if(activeLayer.parts){status('描画するにはレイヤーメニューから「結合を解除」を選びます。');return;}
    if(tool==='eraser'&&activeLayer.alphaLock){status('透明度ロック中は消しゴムを使えません。');return;}
    if(!activeLayer.visible){
     status('非表示のレイヤーです。表示に切り替えると描けます。');return;
@@ -479,7 +481,7 @@
  $('turn').onclick=()=>{camera.angle+=Math.PI/12;view();};
  $('pan').onclick=()=>{pan=!pan;$('pan').setAttribute('aria-pressed',String(pan));};
  function history(reverse){
-  if(drawing.stroke||busy||transformDialog.open)return;
+  if(drawing.stroke||busy||transformDialog.open||colorAdjustDialog.open)return;
   if(layerMenu.open)layerMenu.close();
   if(drawing.history(reverse)){changed();historyUI();layersUI();}
  }
@@ -596,12 +598,17 @@
   const layer=drawing.layers[menuIndex],lower=drawing.layers[menuIndex-1];
   $('layer-menu-title').textContent=layer.name;
   $('layer-clipped').checked=layer.clipped;
-  $('layer-clipped').disabled=menuIndex===0&&!layer.clipped;
+  $('layer-clipped').disabled=!!layer.parts||menuIndex===0&&!layer.clipped;
   $('layer-alpha-lock').checked=layer.alphaLock;
-  const rasterFull=!!layer.image&&!drawing.canAllocateRaster();
+  $('layer-alpha-lock').disabled=!!layer.parts;
+  const rasterCount=drawing.layerRasters(layer).length;
+  const rasterFull=!drawing.canAllocateRaster(rasterCount);
   $('layer-duplicate').disabled=rasterFull;
   $('layer-raster-limit').hidden=!rasterFull;
-  $('layer-clear').disabled=$('layer-transform').disabled=!layer.image;
+  $('layer-transform').disabled=!layer.image;
+  $('layer-clear').disabled=!rasterCount;
+  $('layer-color').disabled=!rasterCount;
+  $('layer-unmerge').hidden=$('layer-group-note').hidden=!layer.parts;
   $('layer-merge').disabled=!lower?.visible||!layer.visible;
   $('layer-remove').disabled=drawing.layers.length<2;
  }
@@ -630,8 +637,13 @@
  $('layer-up').onclick=()=>layerAction(()=>drawing.moveLayer(drawing.active,drawing.active+1),true);
  $('layer-down').onclick=()=>layerAction(()=>drawing.moveLayer(drawing.active,drawing.active-1),true);
  $('layer-duplicate').onclick=()=>{if(layerAction(()=>drawing.duplicateLayer(menuIndex),true))layerMenu.close();};
+ $('layer-unmerge').onclick=()=>{if(layerAction(()=>drawing.unmergeLayer(menuIndex),true))layerMenu.close();};
  $('layer-clear').onclick=()=>{if(layerAction(()=>drawing.clearLayer(menuIndex)))layerMenu.close();};
- $('layer-merge').onclick=()=>{if(layerAction(()=>drawing.mergeLayer(menuIndex)))layerMenu.close();};
+ $('layer-merge').onclick=()=>{
+  if(busy||drawing.stroke)return;
+  if(drawing.freezeWet())changed();
+  if(layerAction(()=>drawing.mergeLayer(menuIndex)))layerMenu.close();
+ };
  $('layer-remove').onclick=()=>{
   if(!confirm('このレイヤーを削除しますか？'))return;
   if(layerAction(()=>drawing.removeLayer(menuIndex)))layerMenu.close();
@@ -676,6 +688,115 @@
   const values=transformValues();
   const changed=values.x||values.y||values.scale!==1||values.angle%360||values.flipX||values.flipY;
   if(!changed||layerAction(()=>drawing.transformLayer(menuIndex,transformOrigin,values)))transformDialog.close();
+ };
+ const adjustmentForm=$('layer-color-form'), adjustmentFields=new Map();
+ const adjustmentPreview=$('layer-color-preview'), adjustmentStatus=colorAdjustDialog.querySelector('.dialog-status');
+ let adjustment=null;
+ for(const [name,label,unit,max] of LayerColor.controls){
+  const row=document.createElement('label'),title=document.createElement('span');
+  title.textContent=label;
+  const input=document.createElement('input'), output=document.createElement('output');
+  input.id='adjust-'+name;input.type='range';input.min=-max;input.max=max;input.value=0;
+  input.setAttribute('aria-label',label);output.htmlFor=input.id;
+  row.append(title,input,output);$('layer-color-controls').append(row);
+  adjustmentFields.set(name,{input,output,unit});
+ }
+ function drawAdjustmentPreview(){
+  if(!adjustment)return;
+  $('layer-color-before').setAttribute('aria-pressed',String(!adjustment.after));
+  $('layer-color-after').setAttribute('aria-pressed',String(adjustment.after));
+  if(adjustment.working&&adjustment.after)return;
+  drawing.colorPreview=adjustment.after?adjustment.ready:null;
+  drawing.paint();
+  const ctx=adjustmentPreview.getContext('2d');
+  const scale=Math.min(adjustmentPreview.width/drawing.width,adjustmentPreview.height/drawing.height);
+  const w=drawing.width*scale,h=drawing.height*scale;
+  ctx.clearRect(0,0,adjustmentPreview.width,adjustmentPreview.height);
+  ctx.drawImage(drawing.art,(adjustmentPreview.width-w)/2,(adjustmentPreview.height-h)/2,w,h);
+ }
+ function scheduleAdjustment(){
+  const edit=adjustment;
+  const values={};
+  for(const [name,{input,output,unit}] of adjustmentFields){
+   const value=Number(input.value);
+   values[name]=value;output.value=(value>0?'+':'')+value+unit;
+  }
+  $('layer-color-apply').disabled=true;
+  if(!LayerColor.adjusted(values)){
+   cancelAnimationFrame(edit.frame);edit.next=null;edit.working=false;edit.ready=null;
+   adjustmentStatus.textContent='';drawAdjustmentPreview();return;
+  }
+  edit.next=values;
+  if(!edit.working)renderAdjustment(edit);
+ }
+ function renderAdjustment(edit){
+  const values=edit.next;
+  edit.next=null;edit.working=true;drawing.colorPreview=null;
+  adjustmentStatus.textContent='プレビューを更新中…';
+  let sourceIndex=0, y=0;
+  const render=()=>{
+   try{
+    const start=performance.now();
+    while(sourceIndex<edit.sources.length){
+     const source=edit.sources[sourceIndex];
+     let result=edit.buffers.get(source);
+     if(!result){result=S.layerCanvas(source.width,source.height);edit.buffers.set(source,result);}
+     const h=Math.min(24,source.height-y),pixels=source.getContext('2d').getImageData(0,y,source.width,h);
+     LayerColor.correct(pixels.data,values);
+     result.getContext('2d').putImageData(pixels,0,y);
+     y+=h;
+     if(y===source.height){sourceIndex++;y=0;}
+     if(performance.now()-start>=9){edit.frame=requestAnimationFrame(render);return;}
+    }
+    edit.working=false;edit.ready=edit.buffers;
+    $('layer-color-apply').disabled=!!edit.next;
+    adjustmentStatus.textContent='';drawAdjustmentPreview();
+    if(edit.next)edit.frame=requestAnimationFrame(()=>{if(edit.next&&!edit.working)renderAdjustment(edit);});
+   }catch(error){
+    edit.next=null;edit.working=false;edit.ready=null;drawAdjustmentPreview();
+    adjustmentStatus.textContent=error.message||'プレビューを作成できませんでした。';
+   }
+  };
+  // Keep the last complete preview while rendering the next one in short batches.
+  edit.frame=requestAnimationFrame(render);
+ }
+ $('layer-color').onclick=()=>{
+  if(busy||drawing.stroke)return;
+  const sources=drawing.layerRasters(drawing.layers[menuIndex]);
+  if(!sources.length)return;
+  adjustment={index:menuIndex,sources,buffers:new Map(),ready:null,after:true,frame:0};
+  for(const {input} of adjustmentFields.values())input.value=0;
+  layerMenu.close();colorAdjustDialog.showModal();scheduleAdjustment();
+ };
+ adjustmentForm.oninput=()=>{
+  if(!adjustment)return;
+  adjustment.after=true;scheduleAdjustment();
+ };
+ $('layer-color-before').onclick=()=>{
+  adjustment.after=false;drawAdjustmentPreview();
+ };
+ $('layer-color-after').onclick=()=>{
+  adjustment.after=true;drawAdjustmentPreview();
+ };
+ $('layer-color-reset').onclick=()=>{
+  for(const {input} of adjustmentFields.values())input.value=0;
+  adjustment.after=true;scheduleAdjustment();
+ };
+ function discardAdjustment(){
+  if(!adjustment)return;
+  cancelAnimationFrame(adjustment.frame);
+  drawing.colorPreview=null;adjustment=null;drawing.paint();
+ }
+ colorAdjustDialog.addEventListener('close',()=>{if(!colorAdjustDialog.open)discardAdjustment();});
+ for(const button of colorAdjustDialog.querySelectorAll('[data-close]'))button.onclick=()=>{
+  discardAdjustment();colorAdjustDialog.close();
+ };
+ adjustmentForm.onsubmit=event=>{
+  event.preventDefault();
+  if(!adjustment?.ready||$('layer-color-apply').disabled)return;
+  drawing.colorPreview=null;
+  if(drawing.freezeWet())changed();
+  if(layerAction(()=>drawing.applyLayerColors(adjustment.index,adjustment.ready)))colorAdjustDialog.close();
  };
  function sizePixels(){
   const m=[$('mm-w').valueAsNumber,$('mm-h').valueAsNumber],d=$('dpi').valueAsNumber;
@@ -731,6 +852,13 @@
   drawing.paint();layersUI();changed();$('file-dialog').close();
  });
  const encodedRasters=new WeakMap();
+ function saveLayer(layer){
+  const {name,opacity,blend,visible,clipped,alphaLock,image}=layer;
+  const record={name,opacity,blend,visible,clipped,alphaLock,image};
+  if(layer.parts)record.parts=layer.parts.map(saveLayer);
+  return record;
+ }
+ const rasterRecords=layers=>layers.flatMap(layer=>layer.parts??[layer]);
  function snapshot(){
   const p=drawing.paper.settings;
   return {format:'kami-sketch',version:1,width:drawing.width,height:drawing.height,dpi,mm:[...mm],active:drawing.active,
@@ -738,11 +866,11 @@
    settings:{tool,color,size:toolSizes[tool],toolSizes:{...toolSizes},opacity:Number($('opacity').value),simpleOpacity,hardness:$('hardness').value,pencilTip:$('pencil-tip').value,
     nib:$('nib').value,wet:Number($('wet').value),pigment:Number($('pigment').value),waterPaint:$('water-paint').value,pencilPressure:Number($('pencil-pressure').value),touchDraw:$('touch-draw').checked,
     stabilize:$('stabilize').checked,markerMix:Number($('marker-mix').value),waterMix:Number($('water-mix').value)},
-   layers:drawing.layers.map(l=>({name:l.name,opacity:l.opacity,blend:l.blend,visible:l.visible,clipped:l.clipped,alphaLock:l.alphaLock,image:l.image}))};
+   layers:drawing.layers.map(saveLayer)};
  }
  async function encode(continueSaving=()=>true){
   const record=snapshot();
-  for(const layer of record.layers){
+  for(const layer of rasterRecords(record.layers)){
    if(!layer.image)continue;
    const image=layer.image,revision=S.rasterVersion(image),cached=encodedRasters.get(image);
    layer.image=cached?.revision===revision?cached.blob:await blobFromCanvas(image);
@@ -759,27 +887,37 @@
  async function readProject(raw,useColors=false){
   if(raw?.format!=='kami-sketch'||raw.version!==1||!Array.isArray(raw.layers)||!raw.layers.length||
     !S.validSize(raw.width,raw.height)||raw.layers.some(layer=>!layer||typeof layer!=='object'))throw Error('対応している制作データを選んでください。');
-  const allocated=raw.layers.filter(layer=>layer.image!==null).length;
+  for(const layer of raw.layers){
+   if(layer.parts!==undefined&&(!Array.isArray(layer.parts)||layer.parts.length<2||
+    layer.image!==null||layer.parts.some(part=>!part||typeof part!=='object'||part.parts!==undefined)))
+    throw Error('結合レイヤーのデータを開けません。');
+  }
+  const allocated=rasterRecords(raw.layers).filter(layer=>layer.image!==null).length;
   if(raw.width*raw.height*allocated>S.limits.rasterPixels)throw Error('制作データのレイヤー画像が端末向けの容量を超えています。');
-  const layers=[];
   const imageBlob=async value=>{
    if(value instanceof Blob&&value.type==='image/png')return value;
    if(typeof value==='string'&&value.startsWith('data:image/png;base64,'))return (await fetch(value)).blob();
    throw Error('制作データの画像を開けません。');
   };
-  for(const [i,l] of raw.layers.entries()){
-   const layer=drawing.layer(typeof l.name==='string'?l.name.slice(0,40):'レイヤー '+(i+1));
-   if(l.image!==null){
-    const blob=await imageBlob(l.image),img=await imageFrom(blob);
+  async function readLayer(record,index){
+   const layer=drawing.layer(typeof record.name==='string'?record.name.slice(0,40):'レイヤー '+(index+1));
+   if(record.image!==null){
+    const blob=await imageBlob(record.image),img=await imageFrom(blob);
     if(img.width!==raw.width||img.height!==raw.height)throw Error('レイヤーの寸法が一致しません。');
     layer.image=S.layerCanvas(raw.width,raw.height);
     layer.image.getContext('2d').drawImage(img,0,0);
     encodedRasters.set(layer.image,{revision:0,blob});
    }
-   layer.opacity=cap(l.opacity,0,1,1);layer.blend=Object.hasOwn(S.blends,l.blend)?l.blend:'normal';layer.visible=l.visible!==false;
-   layer.clipped=l.clipped===true;layer.alphaLock=l.alphaLock===true;
-   layers.push(layer);
+   layer.opacity=cap(record.opacity,0,1,1);layer.blend=Object.hasOwn(S.blends,record.blend)?record.blend:'normal';layer.visible=record.visible!==false;
+   layer.clipped=record.clipped===true;layer.alphaLock=record.alphaLock===true;
+   if(record.parts){
+    layer.parts=[];
+    for(const [i,part] of record.parts.entries())layer.parts.push(await readLayer(part,i));
+   }
+   return layer;
   }
+  const layers=[];
+  for(const [i,record] of raw.layers.entries())layers.push(await readLayer(record,i));
   const nextTexture=raw.texture?await textureFrom(await imageBlob(raw.texture)):null;
   const p=raw.paper||{},preset=Object.hasOwn(S.papers,p.preset)?p.preset:'sketch',fallback=S.paperPreset(preset);
   const settings={preset,color:hex.test(p.color)?p.color:fallback.color,grain:cap(p.grain,0,100,fallback.grain),size:cap(p.size,1,24,fallback.size),impact:cap(p.impact,0,100,fallback.impact)};
@@ -814,7 +952,7 @@
    if(header.texture)header.texture=await dataURL(header.texture);
    const parts=[JSON.stringify(header).slice(0,-1),',"layers":['];
    for(const [index,layer] of layers.entries()){
-    if(layer.image)layer.image=await dataURL(layer.image);
+    for(const part of layer.parts??[layer])if(part.image)part.image=await dataURL(part.image);
     if(index)parts.push(',');
     parts.push(JSON.stringify(layer));
    }

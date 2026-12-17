@@ -93,7 +93,7 @@ const Sketch = (() => {
   constructor(art,paperCanvas){this.art=art;this.paperCanvas=paperCanvas;this.paper=new Paper(paperCanvas);this.showPaper=true;this.layers=[];this.stroke=null;this.wetField=null;this.wetJournal=null;this.undo=[];this.redo=[];}
   reset(w,h,layers=[]){
    if(!validSize(w,h))throw Error('この試作版のキャンバス容量を超えています。');
-   this.width=w;this.height=h;this.layers=layers.length?layers:[this.layer('レイヤー 1')];this.composition=null;this.active=this.layers.length-1;
+   this.width=w;this.height=h;this.layers=layers.length?layers:[this.layer('レイヤー 1')];this.composition=null;this.colorPreview=null;this.active=this.layers.length-1;
    for(const c of [this.art,this.paperCanvas]){c.width=w;c.height=h;}
    this.overlay=canvas(w,h);this.undo=[];this.redo=[];this.stroke=null;this.wetField=null;this.wetJournal=null;
    this.paper.paint(this.paperCanvas);this.paint();
@@ -101,9 +101,12 @@ const Sketch = (() => {
   layer(name,image=null){
    return {name,opacity:1,blend:'normal',visible:true,clipped:false,alphaLock:false,image};
   }
-  canAllocateRaster(){
-   const count=this.layers.reduce((number,layer)=>number+Number(!!layer.image),0);
-   return this.width*this.height*(count+1)<=limits.rasterPixels;
+  layerRasters(layer){
+   return layer.parts?layer.parts.flatMap(part=>part.image?[part.image]:[]):layer.image?[layer.image]:[];
+  }
+  canAllocateRaster(extra=1){
+   const count=this.layers.reduce((number,layer)=>number+this.layerRasters(layer).length,0);
+   return this.width*this.height*(count+extra)<=limits.rasterPixels;
   }
   newRaster(){
    if(!this.canAllocateRaster())throw Error('描画済みレイヤーの画像容量に達しました。結合や消去で空きを作れます。');
@@ -126,12 +129,18 @@ const Sketch = (() => {
    return image?this.width*this.height*4:0;
   }
   duplicateLayer(index){
-   const original=this.layers[index],image=original.image?this.newRaster():null;
-   if(image)image.getContext('2d').drawImage(original.image,0,0);
+   const original=this.layers[index],count=this.layerRasters(original).length;
+   if(!this.canAllocateRaster(count))throw Error('描画済みレイヤーの画像容量に達しました。');
+   const copy=layer=>{
+    const image=layer.image?layerCanvas(this.width,this.height):null;
+    if(image)image.getContext('2d').drawImage(layer.image,0,0);
+    return {...layer,image,freshRaster:false};
+   };
+   const duplicate={...copy(original),name:original.name.slice(0,34)+' の複製'};
+   if(original.parts)duplicate.parts=original.parts.map(copy);
    this.changeLayers(()=>{
-    this.layers.splice(index+1,0,{...original,name:original.name.slice(0,34)+' の複製',image,freshRaster:false});
-    this.active=index+1;
-   },this.rasterBytes(image));
+    this.layers.splice(index+1,0,duplicate);this.active=index+1;
+   },count*this.width*this.height*4);
   }
   patchLayer(index,patch,bytes=0,select=true){
    const layer=this.layers[index];
@@ -143,7 +152,7 @@ const Sketch = (() => {
    if(this.layers.length<2)return;
    this.changeLayers(()=>{
     this.layers.splice(index,1);this.active=Math.min(index,this.layers.length-1);
-   },this.rasterBytes(this.layers[index].image));
+   },this.layerRasters(this.layers[index]).length*this.width*this.height*4);
   }
   moveLayer(from,to){
    if(to<0||to>=this.layers.length)return;
@@ -153,8 +162,8 @@ const Sketch = (() => {
    });
   }
   clearLayer(index){
-   const {image}=this.layers[index];
-   if(image)this.patchLayer(index,{image:null,freshRaster:false},this.rasterBytes(image));
+   const layer=this.layers[index],count=this.layerRasters(layer).length;
+   if(count||layer.parts)this.patchLayer(index,{image:null,parts:undefined,freshRaster:false},count*this.width*this.height*4);
   }
   transformLayer(index,origin,values){
    const source=this.layers[index].image;
@@ -167,12 +176,57 @@ const Sketch = (() => {
    if(index<1)return;
    const lower=this.layers[index-1],upper=this.layers[index];
    if(!lower.visible||!upper.visible)return;
-   const image=lower.image||upper.image?layerCanvas(this.width,this.height):null;
-   if(image)this.compose(image.getContext('2d'),{x:0,y:0,r:this.width,b:this.height},false,index-1,index+1);
-   const merged={...lower,image,opacity:1,blend:'normal',visible:true,clipped:false,alphaLock:false,freshRaster:false};
+   const merged=this.layer(lower.name);
+   const simple=!lower.parts&&!upper.parts&&!lower.clipped&&!upper.clipped&&!this.layers[index+1]?.clipped;
+   const sameMode=lower.blend===upper.blend&&['normal','glow'].includes(lower.blend);
+   if(simple&&sameMode){
+    merged.blend=lower.blend;
+    if(lower.image||upper.image){
+     merged.image=layerCanvas(this.width,this.height);
+     const pair=this.compositionLayers([lower,upper]);
+     this.compose(merged.image.getContext('2d'),{x:0,y:0,r:this.width,b:this.height},false,pair);
+     const candidate=[...this.layers];
+     candidate.splice(index-1,2,merged);
+     if(!this.matchesComposition(candidate)){merged.image.width=0;merged.image=null;}
+    }
+   }
+   if(!merged.image&&(!simple||!sameMode||lower.image||upper.image)){
+    // Preserve original blend operations at their original positions in the stack.
+    merged.parts=[...(lower.parts??[lower]),...(upper.parts??[upper])];
+   }
+   const bytes=merged.parts?0:(this.layerRasters(lower).length+this.layerRasters(upper).length)*this.width*this.height*4;
    this.changeLayers(()=>{
     this.layers.splice(index-1,2,merged);this.active=index-1;
-   },this.rasterBytes(lower.image)+this.rasterBytes(upper.image));
+   },bytes);
+  }
+  matchesComposition(candidate){
+   const side=256,a=canvas(side,side).getContext('2d',{willReadFrequently:true}),b=canvas(side,side).getContext('2d',{willReadFrequently:true});
+   const original=this.compositionLayers(),replacement=this.compositionLayers(candidate);
+   for(const withPaper of [this.showPaper,!this.showPaper]){
+    for(let y=0;y<this.height;y+=side)for(let x=0;x<this.width;x+=side){
+     const w=Math.min(side,this.width-x),h=Math.min(side,this.height-y),rect={x,y,r:x+w,b:y+h};
+     a.setTransform(1,0,0,1,-x,-y);b.setTransform(1,0,0,1,-x,-y);
+     this.compose(a,rect,withPaper,original);this.compose(b,rect,withPaper,replacement);
+     const before=new Uint32Array(a.getImageData(0,0,w,h).data.buffer);
+     const after=new Uint32Array(b.getImageData(0,0,w,h).data.buffer);
+     if(before.some((pixel,i)=>pixel!==after[i]))return false;
+    }
+   }
+   return true;
+  }
+  unmergeLayer(index){
+   const layer=this.layers[index];
+   if(!layer.parts)return;
+   this.changeLayers(()=>{
+    const parts=layer.visible?layer.parts:layer.parts.map(part=>({...part,visible:false}));
+    this.layers.splice(index,1,...parts);this.active=index+parts.length-1;
+   });
+  }
+  applyLayerColors(index,replacements){
+   const layer=this.layers[index];
+   const recolor=part=>replacements.has(part.image)?{...part,image:replacements.get(part.image),freshRaster:false}:part;
+   const patch=layer.parts?{parts:layer.parts.map(recolor)}:recolor(layer);
+   this.patchLayer(index,patch,replacements.size*this.width*this.height*4);
   }
   setPaper(settings,texture){
    this.paper.set(settings,texture);this.paint();
@@ -183,40 +237,40 @@ const Sketch = (() => {
   paint(rect={x:0,y:0,r:this.width,b:this.height}){
    if(rect)this.compose(this.art.getContext('2d'),rect,this.showPaper);
   }
-  compose(ctx,{x,y,r,b},withPaper,first=0,end=this.layers.length){
+  compose(ctx,{x,y,r,b},withPaper,entries=this.composition??=this.compositionLayers()){
    const w=r-x,h=b-y;
    if(w<=0||h<=0)return;
    ctx.globalAlpha=1;ctx.globalCompositeOperation=blends.normal;
    ctx.clearRect(x,y,w,h);
    if(withPaper)ctx.drawImage(this.paperCanvas,x,y,w,h,x,y,w,h);
-   for(const {index:i,mask} of this.composition??=this.compositionLayers()){
-    if(i<first||i>=end)continue;
-    const layer=this.layers[i],base=this.layers[mask];
-    if(!layer.visible||!layer.opacity||layer.clipped&&(!base?.image||!base.visible||!base.opacity))continue;
+   for(const {layer,visible,mask} of entries){
+    if(!visible||!layer.opacity||layer.clipped&&(!mask?.layer.image||!mask.visible||!mask.layer.opacity))continue;
     ctx.globalCompositeOperation=blends[layer.blend]||blends.normal;
     ctx.globalAlpha=layer.opacity;
-    if(mask>=0||this.liveStroke(i))this.compositeLayerTiles(ctx,i,mask,x,y,r,b);
-    else ctx.drawImage(layer.image,x,y,w,h,x,y,w,h);
+    if(mask||this.liveStroke(layer))this.compositeLayerTiles(ctx,layer,mask?.layer,x,y,r,b);
+    else ctx.drawImage(this.previewImage(layer),x,y,w,h,x,y,w,h);
    }
    ctx.globalAlpha=1;ctx.globalCompositeOperation=blends.normal;
   }
-  compositionLayers(){
+  compositionLayers(layers=this.layers){
    const result=[];
-   let base=-1;
-   for(const [index,layer] of this.layers.entries()){
-    if(!layer.clipped)base=index;
-    if(layer.image)result.push({index,mask:layer.clipped?base:-1});
+   let base=null;
+   for(const row of layers)for(const layer of row.parts??[row]){
+    const entry={layer,visible:row.visible&&layer.visible,mask:layer.clipped?base:null};
+    if(!layer.clipped)base=entry;
+    if(layer.image)result.push(entry);
    }
    return result;
   }
-  liveStroke(index){
-   return this.stroke&&index===this.active&&this.stroke.tool!=='eraser'&&!this.stroke.kind;
+  previewImage(layer){return this.colorPreview?.get(layer.image)??layer.image;}
+  liveStroke(layer){
+   return this.stroke&&layer===this.layers[this.active]&&this.stroke.tool!=='eraser'&&!this.stroke.kind;
   }
-  paintTile(tile,index,x,y,w,h){
-   const layer=this.layers[index],ctx=tile.getContext('2d');
+  paintTile(tile,layer,x,y,w,h){
+   const ctx=tile.getContext('2d');
    ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
-   ctx.clearRect(0,0,w,h);ctx.drawImage(layer.image,x,y,w,h,0,0,w,h);
-   if(this.liveStroke(index)){
+   ctx.clearRect(0,0,w,h);ctx.drawImage(this.previewImage(layer),x,y,w,h,0,0,w,h);
+   if(this.liveStroke(layer)){
     ctx.setTransform(1,0,0,1,-x,-y);ctx.globalAlpha=this.stroke.opacity;
     if(layer.alphaLock)ctx.globalCompositeOperation='source-atop';
     this.compositeStroke(ctx,x,y,w,h);
@@ -224,19 +278,18 @@ const Sketch = (() => {
    }
    return ctx;
   }
-  compositeLayerTiles(target,index,mask,x,y,r,b){
+  compositeLayerTiles(target,layer,base,x,y,r,b){
    const size=256;
    this.previewTile??=canvas(size,size);
    const tile=this.previewTile;
    for(let v=y;v<b;v+=size)for(let u=x;u<r;u+=size){
     const w=Math.min(size,r-u),h=Math.min(size,b-v);
-    const ctx=this.paintTile(tile,index,u,v,w,h);
-    if(mask>=0){
-     const base=this.layers[mask];
+    const ctx=this.paintTile(tile,layer,u,v,w,h);
+    if(base){
      ctx.globalCompositeOperation='destination-in';ctx.globalAlpha=base.opacity;
-     if(this.liveStroke(mask)){
+     if(this.liveStroke(base)){
       this.clipTile??=canvas(size,size);
-      this.paintTile(this.clipTile,mask,u,v,w,h);
+      this.paintTile(this.clipTile,base,u,v,w,h);
       ctx.drawImage(this.clipTile,0,0,w,h,0,0,w,h);
      }else ctx.drawImage(base.image,u,v,w,h,0,0,w,h);
     }
@@ -317,6 +370,11 @@ const Sketch = (() => {
    }
    return changed;
   }
+  freezeWet(){
+   const changed=this.closeWetJournal();
+   this.wetField=null;
+   return changed;
+  }
   dry(){
    if(!this.wetField)return false;
    this.closeWetJournal();
@@ -364,7 +422,7 @@ const Sketch = (() => {
   }
   begin(settings,point){
    const layer=this.layers[this.active],wasEmpty=!layer.image;
-   if(this.stroke||settings.tool==='eraser'&&(wasEmpty||layer.alphaLock)||wasEmpty&&layer.alphaLock)return;
+   if(this.stroke||layer.parts||settings.tool==='eraser'&&(wasEmpty||layer.alphaLock)||wasEmpty&&layer.alphaLock)return;
    if(wasEmpty){
     layer.image=this.newRaster();layer.freshRaster=true;this.composition=null;
    }
@@ -476,7 +534,7 @@ const Sketch = (() => {
    layer.image=null;layer.freshRaster=false;this.composition=null;
   }
   history(reverse){
-   if(this.wetField){this.closeWetJournal();this.wetField=null;}
+   if(this.wetField)this.freezeWet();
    const from=reverse?this.undo:this.redo,to=reverse?this.redo:this.undo,entry=from.pop();
    if(!entry)return false;
    if(entry.before){

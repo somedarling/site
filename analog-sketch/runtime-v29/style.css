@@ -64,3 +64,9 @@ dialog{width:min(92vw,455px);padding:18px;border:1px solid var(--line);border-ra
 @media(max-width:420px){.layer-row{gap:4px}.layer-row button{gap:.3rem}.layer-row .layer-thumb{width:36px;flex-basis:36px}}
 
 #layer-list{max-height:min(42dvh,22rem);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;margin-bottom:.55rem;padding:.16rem .22rem}
+
+#layer-color-preview{display:block;width:100%;height:auto;max-width:360px;margin:auto;border:1px solid var(--line);background:repeating-conic-gradient(#fffdf7 0% 25%,#e9e4d7 0% 50%) 50% / 12px 12px}
+.layer-color-comparison{justify-content:center;margin:.55rem 0}
+#layer-color-controls label{display:grid;grid-template-columns:minmax(0,1fr) minmax(6rem,1fr) 3.6rem;margin:.38rem 0}
+#layer-color-controls input{width:100%;margin:0}
+#layer-color-controls output{font-variant-numeric:tabular-nums;text-align:right}

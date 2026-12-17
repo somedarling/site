@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f4f1e8"><title>紙と画材</title>
-<link rel="apple-touch-icon" href="./icon-192.png"><link rel="manifest" href="./manifest.webmanifest"><link rel="stylesheet" href="./runtime-v28/style.css">
-<script defer src="./runtime-v28/water.js"></script><script defer src="./runtime-v28/graphite.js"></script><script defer src="./runtime-v28/dry-media.js"></script><script defer src="./runtime-v28/engine.js"></script><script defer src="./runtime-v28/color-picker.js"></script><script defer src="./runtime-v28/app.js"></script>
+<link rel="apple-touch-icon" href="./icon-192.png"><link rel="manifest" href="./manifest.webmanifest"><link rel="stylesheet" href="./runtime-v29/style.css">
+<script defer src="./runtime-v29/water.js"></script><script defer src="./runtime-v29/graphite.js"></script><script defer src="./runtime-v29/dry-media.js"></script><script defer src="./runtime-v29/engine.js"></script><script defer src="./runtime-v29/color-picker.js"></script><script defer src="./runtime-v29/layer-color.js"></script><script defer src="./runtime-v29/app.js"></script>
 </head>
 <body>
 <header>
@@ -104,11 +104,31 @@
   <button id="layer-duplicate">複製</button>
   <button id="layer-transform" aria-haspopup="dialog">変形</button>
   <button id="layer-merge">下のレイヤーと結合</button>
+  <button id="layer-unmerge" hidden>結合を解除</button>
+  <button id="layer-color" aria-haspopup="dialog">色調補正</button>
   <button id="layer-clear">描画内容を消去</button>
   <button id="layer-remove">削除</button>
  </div>
  <p class="note" id="layer-raster-limit" hidden>描画済みレイヤーの画像容量に達しました。結合や消去で空きを作れます。</p>
- <p class="note">結合するには両方のレイヤーを表示します。結合後は「普通・不透明度100%」になります。背景に依存する合成では色が変わる場合があります。</p>
+ <p class="note" id="layer-merge-note">結合するには両方のレイヤーを表示します。見た目の維持に元の合成が必要な場合は「外観保持」のレイヤーになります。</p>
+ <p class="note" id="layer-group-note" hidden>描画・個別の合成設定・変形を行うには「結合を解除」を選びます。色調補正はまとめて適用できます。</p>
+ <p class="dialog-status" role="status"></p>
+</dialog>
+<dialog id="layer-color-dialog" aria-labelledby="layer-color-title">
+ <div class="dialog-top"><h2 id="layer-color-title">レイヤーの色調補正</h2><button type="button" data-close aria-label="閉じる">×</button></div>
+ <canvas id="layer-color-preview" width="360" height="192" aria-label="キャンバスの色調補正プレビュー"></canvas>
+ <div class="file-grid layer-color-comparison">
+  <button type="button" id="layer-color-before" aria-pressed="false">補正前</button>
+  <button type="button" id="layer-color-after" aria-pressed="true">補正後</button>
+ </div>
+ <form id="layer-color-form">
+  <div id="layer-color-controls"></div>
+  <div class="file-grid">
+   <button type="button" id="layer-color-reset">リセット</button>
+   <button type="button" id="layer-color-cancel" data-close>キャンセル</button>
+   <button type="submit" id="layer-color-apply">補正を適用</button>
+  </div>
+ </form>
  <p class="dialog-status" role="status"></p>
 </dialog>
 <dialog id="transform-dialog" aria-labelledby="transform-title">
