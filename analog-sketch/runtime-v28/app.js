@@ -34,8 +34,8 @@
  const taskError=error=>{
   const message=error.message||'処理できませんでした。';
   status(message);
-  const active=document.querySelector('dialog[open]');
-  if(active)active.querySelector('.dialog-status').textContent=message;
+  const active=[...document.querySelectorAll('dialog[open]')].at(-1)?.querySelector('.dialog-status');
+  if(active)active.textContent=message;
  };
  const checked=btn=>btn.getAttribute('aria-pressed')==='true';
  const hex=/^#[0-9a-f]{6}$/i;
@@ -216,11 +216,14 @@
  }
  const layerMenu=$('layer-menu'), transformDialog=$('transform-dialog');
  let menuIndex=0, transformOrigin=null, transformSample=null, startingOpacity=null;
- function layersUI(){
+ function layersUI({reveal=false}={}){
+  const list=$('layer-list'), scroll=list.scrollTop;
   const rows=drawing.layers.map((layer,i)=>{
    const cell=document.createElement('div');cell.className='layer-row';
-   const button=document.createElement('button'),thumb=S.canvas(52,38);
+   const button=document.createElement('button');
+   const thumb=layer.image?S.canvas(52,38):document.createElement('span');
    thumb.className='layer-thumb';thumb.dataset.layerIndex=i;thumb.setAttribute('aria-hidden','true');
+   cell.dataset.layerIndex=i;
    const name=document.createElement('span');name.className='layer-name';name.textContent=layer.name;
    const blend=document.createElement('small');
    blend.textContent=[blendLabels[layer.blend],layer.clipped?'クリップ':'',layer.alphaLock?'ロック':''].filter(Boolean).join(' · ');
@@ -243,18 +246,20 @@
    };
    cell.append(button,visibility,more);return cell;
   });
-  $('layer-list').replaceChildren(...rows.reverse());
+  list.replaceChildren(...rows.reverse());
+  list.scrollTop=scroll;
+  if(reveal&&$('layer-dialog').open)rows[rows.length-1-drawing.active]?.scrollIntoView({block:'nearest'});
   const active=drawing.layers[drawing.active];
   $('layer-opacity').value=Math.round(active.opacity*100);
   $('layer-blend').value=active.blend;
   $('layer-up').disabled=drawing.active===drawing.layers.length-1;
   $('layer-down').disabled=drawing.active===0;
-  $('layer-add').disabled=!canAddLayer();
   if($('layer-dialog').open)paintLayerThumbnails();
  }
  function paintLayerThumbnails(){
   for(const thumb of $('layer-list').querySelectorAll('canvas')){
    const {image}=drawing.layers[Number(thumb.dataset.layerIndex)];
+   if(!image)continue;
    const scale=Math.min(thumb.width/image.width,thumb.height/image.height);
    const w=image.width*scale,h=image.height*scale,ctx=thumb.getContext('2d');
    ctx.clearRect(0,0,thumb.width,thumb.height);
@@ -377,9 +382,12 @@
    if(!activeLayer.visible){
     status('非表示のレイヤーです。表示に切り替えると描けます。');return;
    }
+   try{drawing.begin(brushSettings(),point);}
+   catch(error){taskError(error);return;}
+   if(!drawing.stroke)return;
    clearTimeout(saveTimer);lastInput=performance.now();
    cursor={id,type,stabilize:$('stabilize').checked,filtered:point,pressure:point.p,lastSample:point};
-   drawing.begin(brushSettings(),point);historyUI();scheduleWet();
+   historyUI();scheduleWet();
   }
  });
  function sameSample(a,b){
@@ -565,7 +573,7 @@
  for(const [button,id] of [['files','file-dialog'],['export','export-dialog'],['paper-settings','paper-dialog'],['layers','layer-dialog'],['brush-settings','brush-dialog']]){
   $(button).onclick=()=>{if(!busy&&!booting){
    $(id).querySelector('.dialog-status').textContent='';$(id).showModal();
-   if(id==='layer-dialog')paintLayerThumbnails();
+   if(id==='layer-dialog')layersUI({reveal:true});
   }};
  }
  for(const x of document.querySelectorAll('[data-close]'))x.onclick=()=>x.closest('dialog').close();
@@ -578,14 +586,10 @@
   const checked=event.target.checked;
   drawing.previewPaper(!checked);sheet.classList.toggle('transparency-preview',checked);
  };
- function canAddLayer(){
-  const count=drawing.layers.length+1;
-  return count<=S.limits.layers&&S.validSize(drawing.width,drawing.height,count);
- }
- function layerAction(action){
+ function layerAction(action,reveal=false){
   if(drawing.stroke||busy)return false;
   try{
-   dryMedia();action();drawing.paint();layersUI();historyUI();changed();return true;
+   dryMedia();action();drawing.paint();layersUI({reveal});historyUI();changed();return true;
   }catch(error){taskError(error);return false;}
  }
  function updateLayerMenu(){
@@ -594,7 +598,10 @@
   $('layer-clipped').checked=layer.clipped;
   $('layer-clipped').disabled=menuIndex===0&&!layer.clipped;
   $('layer-alpha-lock').checked=layer.alphaLock;
-  $('layer-duplicate').disabled=!canAddLayer();
+  const rasterFull=!!layer.image&&!drawing.canAllocateRaster();
+  $('layer-duplicate').disabled=rasterFull;
+  $('layer-raster-limit').hidden=!rasterFull;
+  $('layer-clear').disabled=$('layer-transform').disabled=!layer.image;
   $('layer-merge').disabled=!lower?.visible||!layer.visible;
   $('layer-remove').disabled=drawing.layers.length<2;
  }
@@ -604,7 +611,7 @@
  $('layer-alpha-lock').onchange=()=>{
   layerAction(()=>drawing.patchLayer(menuIndex,{alphaLock:$('layer-alpha-lock').checked}));updateLayerMenu();
  };
- $('layer-add').onclick=()=>layerAction(()=>drawing.addLayer('レイヤー '+(drawing.layers.length+1)));
+ $('layer-add').onclick=()=>layerAction(()=>drawing.addLayer('レイヤー '+(drawing.layers.length+1)),true);
  $('layer-opacity').oninput=()=>{
   const active=drawing.layers[drawing.active];
   startingOpacity??=active.opacity;
@@ -620,9 +627,9 @@
   const blend=$('layer-blend').value;
   if(Object.hasOwn(S.blends,blend))layerAction(()=>drawing.patchLayer(drawing.active,{blend}));
  };
- $('layer-up').onclick=()=>layerAction(()=>drawing.moveLayer(drawing.active,drawing.active+1));
- $('layer-down').onclick=()=>layerAction(()=>drawing.moveLayer(drawing.active,drawing.active-1));
- $('layer-duplicate').onclick=()=>{if(layerAction(()=>drawing.duplicateLayer(menuIndex)))layerMenu.close();};
+ $('layer-up').onclick=()=>layerAction(()=>drawing.moveLayer(drawing.active,drawing.active+1),true);
+ $('layer-down').onclick=()=>layerAction(()=>drawing.moveLayer(drawing.active,drawing.active-1),true);
+ $('layer-duplicate').onclick=()=>{if(layerAction(()=>drawing.duplicateLayer(menuIndex),true))layerMenu.close();};
  $('layer-clear').onclick=()=>{if(layerAction(()=>drawing.clearLayer(menuIndex)))layerMenu.close();};
  $('layer-merge').onclick=()=>{if(layerAction(()=>drawing.mergeLayer(menuIndex)))layerMenu.close();};
  $('layer-remove').onclick=()=>{
@@ -716,12 +723,14 @@
  onFile('image-file',async file=>{
   if(file.size>32*1024*1024)throw Error('画像は32 MiB以下にしてください。');
   const img=await imageFrom(file);
-  dryMedia();const layer=drawing.addLayer('読み込んだ画像');
+  dryMedia();const image=drawing.newRaster();
   const s=Math.min(1,drawing.width/img.width,drawing.height/img.height);
   const w=img.width*s,h=img.height*s;
-  layer.image.getContext('2d').drawImage(img,(drawing.width-w)/2,(drawing.height-h)/2,w,h);
+  image.getContext('2d').drawImage(img,(drawing.width-w)/2,(drawing.height-h)/2,w,h);
+  drawing.addLayer('読み込んだ画像',image);
   drawing.paint();layersUI();changed();$('file-dialog').close();
  });
+ const encodedRasters=new WeakMap();
  function snapshot(){
   const p=drawing.paper.settings;
   return {format:'kami-sketch',version:1,width:drawing.width,height:drawing.height,dpi,mm:[...mm],active:drawing.active,
@@ -734,7 +743,10 @@
  async function encode(continueSaving=()=>true){
   const record=snapshot();
   for(const layer of record.layers){
-   layer.image=await blobFromCanvas(layer.image);
+   if(!layer.image)continue;
+   const image=layer.image,revision=S.rasterVersion(image),cached=encodedRasters.get(image);
+   layer.image=cached?.revision===revision?cached.blob:await blobFromCanvas(image);
+   if(S.rasterVersion(image)===revision)encodedRasters.set(image,{revision,blob:layer.image});
    if(!continueSaving())return null;
   }
   return record;
@@ -746,7 +758,9 @@
  }
  async function readProject(raw,useColors=false){
   if(raw?.format!=='kami-sketch'||raw.version!==1||!Array.isArray(raw.layers)||!raw.layers.length||
-    raw.layers.length>S.limits.layers||!S.validSize(raw.width,raw.height,raw.layers.length))throw Error('対応している制作データを選んでください。');
+    !S.validSize(raw.width,raw.height)||raw.layers.some(layer=>!layer||typeof layer!=='object'))throw Error('対応している制作データを選んでください。');
+  const allocated=raw.layers.filter(layer=>layer.image!==null).length;
+  if(raw.width*raw.height*allocated>S.limits.rasterPixels)throw Error('制作データのレイヤー画像が端末向けの容量を超えています。');
   const layers=[];
   const imageBlob=async value=>{
    if(value instanceof Blob&&value.type==='image/png')return value;
@@ -754,12 +768,17 @@
    throw Error('制作データの画像を開けません。');
   };
   for(const [i,l] of raw.layers.entries()){
-   const img=await imageFrom(await imageBlob(l.image));
-   if(img.width!==raw.width||img.height!==raw.height)throw Error('レイヤーの寸法が一致しません。');
-   const layer=drawing.layer(typeof l.name==='string'?l.name.slice(0,40):'レイヤー '+(i+1),raw.width,raw.height);
+   const layer=drawing.layer(typeof l.name==='string'?l.name.slice(0,40):'レイヤー '+(i+1));
+   if(l.image!==null){
+    const blob=await imageBlob(l.image),img=await imageFrom(blob);
+    if(img.width!==raw.width||img.height!==raw.height)throw Error('レイヤーの寸法が一致しません。');
+    layer.image=S.layerCanvas(raw.width,raw.height);
+    layer.image.getContext('2d').drawImage(img,0,0);
+    encodedRasters.set(layer.image,{revision:0,blob});
+   }
    layer.opacity=cap(l.opacity,0,1,1);layer.blend=Object.hasOwn(S.blends,l.blend)?l.blend:'normal';layer.visible=l.visible!==false;
    layer.clipped=l.clipped===true;layer.alphaLock=l.alphaLock===true;
-   layer.image.getContext('2d').drawImage(img,0,0);layers.push(layer);
+   layers.push(layer);
   }
   const nextTexture=raw.texture?await textureFrom(await imageBlob(raw.texture)):null;
   const p=raw.paper||{},preset=Object.hasOwn(S.papers,p.preset)?p.preset:'sketch',fallback=S.paperPreset(preset);
@@ -785,15 +804,22 @@
   projectUI();
  }
  onFile('open-file',async file=>{
-  if(file.size>96*1024*1024)throw Error('制作データは96 MiB以下にしてください。');
+  if(file.size>160*1024*1024)throw Error('制作データは160 MiB以下にしてください。');
   const raw=JSON.parse(await file.text());await readProject(raw,true);persistPalette();changed();$('file-dialog').close();
  });
  $('backup').onclick=async()=>{
   if(busy)return;busy=true;
   try{
-   const raw=await encode();if(raw.texture)raw.texture=await dataURL(raw.texture);
-   for(const l of raw.layers)l.image=await dataURL(l.image);
-   download(new Blob([JSON.stringify(raw)],{type:'application/json'}),'紙と画材.sketch.json');
+   const {layers,...header}=await encode();
+   if(header.texture)header.texture=await dataURL(header.texture);
+   const parts=[JSON.stringify(header).slice(0,-1),',"layers":['];
+   for(const [index,layer] of layers.entries()){
+    if(layer.image)layer.image=await dataURL(layer.image);
+    if(index)parts.push(',');
+    parts.push(JSON.stringify(layer));
+   }
+   parts.push(']}');
+   download(new Blob(parts,{type:'application/json'}),'紙と画材.sketch.json');
    status('制作データを書き出しました。');
   }catch(error){taskError(error);}finally{busy=false;if(dirty)changed();}
  };

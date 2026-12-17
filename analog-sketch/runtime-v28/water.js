@@ -355,6 +355,7 @@ const WetField=(()=>{
     // Leave any late tiles queued. New pen contact gets priority on the next pass.
     if((++rendered>=10&&ms!==Infinity)||performance.now()-started>=ms)break;
    }
+   if(rendered)Sketch.touchRaster(this.layer.image);
    if(!bands.size)return rendered;
    const boxes=[...bands.values()].flat(),size=boxes.reduce((n,r)=>n+(r.r-r.x)*(r.b-r.y),0);
    const bounds=boxes.reduce((r,p)=>({x:Math.min(r.x,p.x),y:Math.min(r.y,p.y),r:Math.max(r.r,p.r),b:Math.max(r.b,p.b)}));

@@ -62,3 +62,5 @@ dialog{width:min(92vw,455px);padding:18px;border:1px solid var(--line);border-ra
 #layer-menu .file-grid,#transform-form .file-grid{margin-top:.8rem}
 #transform-preview{display:block;width:100%;height:auto;max-width:288px;margin:auto;border:1px solid var(--line);background:repeating-conic-gradient(#fffdf7 0% 25%,#e9e4d7 0% 50%) 50% / 12px 12px}
 @media(max-width:420px){.layer-row{gap:4px}.layer-row button{gap:.3rem}.layer-row .layer-thumb{width:36px;flex-basis:36px}}
+
+#layer-list{max-height:min(42dvh,22rem);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;margin-bottom:.55rem;padding:.16rem .22rem}
