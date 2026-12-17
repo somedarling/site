@@ -56,3 +56,9 @@ dialog{width:min(92vw,455px);padding:18px;border:1px solid var(--line);border-ra
 
 #simple-opacity{display:flex;gap:3px}
 #simple-opacity button{min-height:32px;padding:.25rem .4rem;font-size:.75rem;font-variant-numeric:tabular-nums}
+
+.layer-row .layer-more{flex:0 0 auto;justify-content:center;min-width:44px;font-size:1.15rem;padding:.4rem}
+.layer-row [aria-pressed] small{flex:0 1 auto;max-width:37%;white-space:normal;overflow-wrap:anywhere}
+#layer-menu .file-grid,#transform-form .file-grid{margin-top:.8rem}
+#transform-preview{display:block;width:100%;height:auto;max-width:288px;margin:auto;border:1px solid var(--line);background:repeating-conic-gradient(#fffdf7 0% 25%,#e9e4d7 0% 50%) 50% / 12px 12px}
+@media(max-width:420px){.layer-row{gap:4px}.layer-row button{gap:.3rem}.layer-row .layer-thumb{width:36px;flex-basis:36px}}

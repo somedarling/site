@@ -21,6 +21,28 @@ const Sketch = (() => {
  const paperPreset=id=>{const [,color,grain,size,impact]=papers[id];return {preset:id,color,grain,size,impact};};
  const validSize=(w,h,count=1)=>Number.isInteger(w)&&Number.isInteger(h)&&w>=32&&h>=32&&w<=limits.edge&&h<=limits.edge&&w*h<=limits.pixels&&w*h*count<=limits.layerPixels;
  const united=(a,b)=>!a?b:!b?a:{x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),r:Math.max(a.r,b.r),b:Math.max(a.b,b.b)};
+ function contentCenter(image){
+  const {width,height}=image,ctx=image.getContext('2d');
+  let left=width,top=height,right=0,bottom=0;
+  for(let y=0;y<height;y+=64){
+   const rows=Math.min(64,height-y),pixels=ctx.getImageData(0,y,width,rows).data;
+   for(let r=0,i=3;r<rows;r++)for(let x=0;x<width;x++,i+=4){
+    if(!pixels[i])continue;
+    left=Math.min(left,x);right=Math.max(right,x+1);
+    top=Math.min(top,y+r);bottom=Math.max(bottom,y+r+1);
+   }
+  }
+  return left>=right?{x:width/2,y:height/2}:{x:(left+right)/2,y:(top+bottom)/2};
+ }
+ function drawTransform(ctx,image,origin,{x,y,scale,angle,flipX,flipY}){
+  ctx.save();
+  ctx.translate(origin.x+x,origin.y+y);
+  ctx.rotate(angle*Math.PI/180);
+  ctx.scale(scale*(flipX?-1:1),scale*(flipY?-1:1));
+  ctx.imageSmoothingQuality='high';
+  ctx.drawImage(image,-origin.x,-origin.y);
+  ctx.restore();
+ }
  class Paper {
   constructor(target){this.target=target;this.settings=paperPreset('sketch');this.tile=canvas(160,160);this.values=null;this.texture=null;}
   set(settings,texture=this.texture){
@@ -68,10 +90,72 @@ const Sketch = (() => {
    this.overlay=canvas(w,h);this.undo=[];this.redo=[];this.stroke=null;this.wetField=null;this.wetJournal=null;
    this.paper.paint(this.paperCanvas);this.paint();
   }
-  layer(name,w=this.width,h=this.height){return {name,opacity:1,blend:'normal',visible:true,image:canvas(w,h)};}
+  layer(name,w=this.width,h=this.height){
+   return {name,opacity:1,blend:'normal',visible:true,clipped:false,alphaLock:false,image:canvas(w,h)};
+  }
+  checkLayerCapacity(){
+   if(this.layers.length>=limits.layers||!validSize(this.width,this.height,this.layers.length+1))
+    throw Error('この用紙で追加できるレイヤー数の上限です。');
+  }
+  changeLayers(change,bytes=0){
+   const before={layers:this.layers,active:this.active};
+   this.layers=[...this.layers];
+   change();
+   const after={layers:this.layers,active:this.active};
+   this.pushHistory({before,after,bytes});
+  }
   addLayer(name){
-   if(this.layers.length>=limits.layers||!validSize(this.width,this.height,this.layers.length+1))throw Error('この用紙で追加できるレイヤー数の上限です。');
-   this.layers.push(this.layer(name));this.active=this.layers.length-1;return this.layers.at(-1);
+   this.checkLayerCapacity();
+   const layer=this.layer(name);
+   this.changeLayers(()=>{this.layers.push(layer);this.active=this.layers.length-1;},this.width*this.height*4);
+   return layer;
+  }
+  duplicateLayer(index){
+   this.checkLayerCapacity();
+   const original=this.layers[index],image=canvas(this.width,this.height);
+   image.getContext('2d').drawImage(original.image,0,0);
+   this.changeLayers(()=>{
+    this.layers.splice(index+1,0,{...original,name:original.name.slice(0,34)+' の複製',image});
+    this.active=index+1;
+   },this.width*this.height*4);
+  }
+  patchLayer(index,patch,bytes=0,select=true){
+   const layer=this.layers[index];
+   if(Object.keys(patch).every(key=>layer[key]===patch[key]))return false;
+   this.changeLayers(()=>{this.layers[index]={...layer,...patch};if(select)this.active=index;},bytes);
+   return true;
+  }
+  removeLayer(index){
+   if(this.layers.length<2)return;
+   this.changeLayers(()=>{
+    this.layers.splice(index,1);this.active=Math.min(index,this.layers.length-1);
+   },this.width*this.height*4);
+  }
+  moveLayer(from,to){
+   if(to<0||to>=this.layers.length)return;
+   this.changeLayers(()=>{
+    const [layer]=this.layers.splice(from,1);
+    this.layers.splice(to,0,layer);this.active=to;
+   });
+  }
+  clearLayer(index){
+   this.patchLayer(index,{image:canvas(this.width,this.height)},this.width*this.height*4);
+  }
+  transformLayer(index,origin,values){
+   const image=canvas(this.width,this.height);
+   drawTransform(image.getContext('2d'),this.layers[index].image,origin,values);
+   this.patchLayer(index,{image},this.width*this.height*4);
+  }
+  mergeLayer(index){
+   if(index<1)return;
+   const lower=this.layers[index-1],upper=this.layers[index];
+   if(!lower.visible||!upper.visible)return;
+   const image=canvas(this.width,this.height);
+   this.compose(image.getContext('2d'),{x:0,y:0,r:this.width,b:this.height},false,index-1,index+1);
+   const merged={...lower,image,opacity:1,blend:'normal',visible:true,clipped:false,alphaLock:false};
+   this.changeLayers(()=>{
+    this.layers.splice(index-1,2,merged);this.active=index-1;
+   },this.width*this.height*8);
   }
   setPaper(settings,texture){
    this.paper.set(settings,texture);this.paint();
@@ -82,34 +166,58 @@ const Sketch = (() => {
   paint(rect={x:0,y:0,r:this.width,b:this.height}){
    if(rect)this.compose(this.art.getContext('2d'),rect,this.showPaper);
   }
-  compose(ctx,{x,y,r,b},withPaper){
+  compose(ctx,{x,y,r,b},withPaper,first=0,end=this.layers.length){
    const w=r-x,h=b-y;
    if(w<=0||h<=0)return;
    ctx.globalAlpha=1;ctx.globalCompositeOperation=blends.normal;
    ctx.clearRect(x,y,w,h);
    if(withPaper)ctx.drawImage(this.paperCanvas,x,y,w,h,x,y,w,h);
-   for(const [i,layer] of this.layers.entries()){
-    if(layer.visible===false)continue;
+   let base=first-1;
+   while(base>=0&&this.layers[base].clipped)base--;
+   for(let i=first;i<end;i++){
+    const layer=this.layers[i];
+    if(!layer.clipped)base=i;
+    if(layer.visible===false||!layer.opacity)continue;
+    const mask=layer.clipped?base:-1;
+    if(layer.clipped&&(mask<0||!this.layers[mask].visible||!this.layers[mask].opacity))continue;
     ctx.globalCompositeOperation=blends[layer.blend]||blends.normal;
     ctx.globalAlpha=layer.opacity;
-    const preview=this.stroke&&i===this.active&&this.stroke.tool!=='eraser'&&!this.stroke.kind;
-    if(preview)this.compositeLayerPreview(ctx,layer,x,y,r,b);
+    if(mask>=0||this.liveStroke(i))this.compositeLayerTiles(ctx,i,mask,x,y,r,b);
     else ctx.drawImage(layer.image,x,y,w,h,x,y,w,h);
    }
    ctx.globalAlpha=1;ctx.globalCompositeOperation=blends.normal;
   }
-  compositeLayerPreview(target,layer,x,y,r,b){
-   // Blend the layer and its live stroke together, using only a fixed-size tile.
+  liveStroke(index){
+   return this.stroke&&index===this.active&&this.stroke.tool!=='eraser'&&!this.stroke.kind;
+  }
+  paintTile(tile,index,x,y,w,h){
+   const layer=this.layers[index],ctx=tile.getContext('2d');
+   ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
+   ctx.clearRect(0,0,w,h);ctx.drawImage(layer.image,x,y,w,h,0,0,w,h);
+   if(this.liveStroke(index)){
+    ctx.setTransform(1,0,0,1,-x,-y);ctx.globalAlpha=this.stroke.opacity;
+    if(layer.alphaLock)ctx.globalCompositeOperation='source-atop';
+    this.compositeStroke(ctx,x,y,w,h);
+    ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;
+   }
+   return ctx;
+  }
+  compositeLayerTiles(target,index,mask,x,y,r,b){
    const size=256;
    this.previewTile??=canvas(size,size);
-   const tile=this.previewTile,ctx=tile.getContext('2d');
+   const tile=this.previewTile;
    for(let v=y;v<b;v+=size)for(let u=x;u<r;u+=size){
     const w=Math.min(size,r-u),h=Math.min(size,b-v);
-    ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation=blends.normal;
-    ctx.clearRect(0,0,w,h);
-    ctx.drawImage(layer.image,u,v,w,h,0,0,w,h);
-    ctx.setTransform(1,0,0,1,-u,-v);ctx.globalAlpha=this.stroke.opacity;
-    this.compositeStroke(ctx,u,v,w,h);
+    const ctx=this.paintTile(tile,index,u,v,w,h);
+    if(mask>=0){
+     const base=this.layers[mask];
+     ctx.globalCompositeOperation='destination-in';ctx.globalAlpha=base.opacity;
+     if(this.liveStroke(mask)){
+      this.clipTile??=canvas(size,size);
+      this.paintTile(this.clipTile,mask,u,v,w,h);
+      ctx.drawImage(this.clipTile,0,0,w,h,0,0,w,h);
+     }else ctx.drawImage(base.image,u,v,w,h,0,0,w,h);
+    }
     target.drawImage(tile,0,0,w,h,u,v,w,h);
    }
   }
@@ -138,10 +246,15 @@ const Sketch = (() => {
    if(!tiles.length)return false;
    this.redo=[];
    if(beforeBytes>limits.history){this.undo=[];this.historySkipped=true;return true;}
-   this.undo.push({layer,tiles,bytes:beforeBytes});
-   let total=this.undo.reduce((n,entry)=>n+entry.bytes,0);
-   while(total>limits.history)total-=this.undo.shift().bytes;
+   this.pushHistory({layer,tiles,bytes:beforeBytes});
    return true;
+  }
+  pushHistory(entry){
+   this.redo=[];
+   this.undo.push(entry);
+   let total=this.undo.reduce((n,item)=>n+item.bytes,0);
+   // Keep the most recent command even if a maximal canvas exceeds the history budget.
+   while(this.undo.length>1&&(total>limits.history||this.undo.length>100))total-=this.undo.shift().bytes;
   }
   closeWetJournal(commit=true){
    const journal=this.wetJournal;
@@ -223,7 +336,7 @@ const Sketch = (() => {
    if(render)this.wetField.render();
   }
   begin(settings,point){
-   if(this.stroke)return;
+   if(this.stroke||(settings.tool==='eraser'&&this.layers[this.active].alphaLock))return;
    this.historySkipped=false;
    const kind=wetKind(settings.tool);
    if(this.wetField && (!kind || this.wetField.marker!==(kind==='marker')))this.dry();
@@ -301,7 +414,7 @@ const Sketch = (() => {
    this.historySkipped=commit&&bytes>limits.history;
    if(commit&&s.dirty&&s.tool!=='eraser'){
     ctx.globalAlpha=s.opacity;
-    ctx.globalCompositeOperation='source-over';
+    ctx.globalCompositeOperation=layer.alphaLock?'source-atop':'source-over';
     for(const t of tiles){
      const {x,y,w,h}=t;
      if(!this.historySkipped)t.before=ctx.getImageData(x,y,w,h);
@@ -321,9 +434,7 @@ const Sketch = (() => {
     if(this.historySkipped)this.undo=[];
     else{
      for(const t of tiles)t.after=ctx.getImageData(t.x,t.y,t.w,t.h);
-     this.undo.push({layer,tiles,bytes});
-     let total=this.undo.reduce((n,u)=>n+u.bytes,0);
-     while(total>limits.history)total-=this.undo.shift().bytes;
+     this.pushHistory({layer,tiles,bytes});
     }
    }
    return !!(commit&&s.dirty);
@@ -332,6 +443,10 @@ const Sketch = (() => {
    if(this.wetField){this.closeWetJournal();this.wetField=null;}
    const from=reverse?this.undo:this.redo,to=reverse?this.redo:this.undo,entry=from.pop();
    if(!entry)return false;
+   if(entry.before){
+    const state=reverse?entry.before:entry.after;
+    this.layers=[...state.layers];this.active=state.active;to.push(entry);this.paint();return true;
+   }
    const ctx=entry.layer.image.getContext('2d');let rect;
    for(const t of entry.tiles){const image=reverse?t.before:t.after;ctx.putImageData(image,t.x,t.y);rect=united(rect,{x:t.x,y:t.y,r:t.x+image.width,b:t.y+image.height});}
    this.active=this.layers.indexOf(entry.layer);to.push(entry);this.paint(rect);return true;
@@ -342,5 +457,5 @@ const Sketch = (() => {
    return c;
   }
  }
- return {Drawing,papers,modes,blends,limits,canvas,clamp,paperPreset,validSize,mergeBounds:united};
+ return {Drawing,papers,modes,blends,limits,canvas,clamp,paperPreset,validSize,mergeBounds:united,contentCenter,drawTransform};
 })();

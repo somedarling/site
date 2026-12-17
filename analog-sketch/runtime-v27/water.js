@@ -341,6 +341,16 @@ const WetField=(()=>{
     this.ctx.putImageData(t.base,x,y);
     if(lift)this.renderPass(t,true);
     if(pigment)this.renderPass(t,false);
+    if(this.layer.alphaLock){
+     const result=this.ctx.getImageData(x,y,w,h);
+     for(let i=3;i<result.data.length;i+=4){
+      if(!result.data[i]&&t.base.data[i]){
+       result.data[i-3]=t.base.data[i-3];result.data[i-2]=t.base.data[i-2];result.data[i-1]=t.base.data[i-1];
+      }
+      result.data[i]=t.base.data[i];
+     }
+     this.ctx.putImageData(result,x,y);
+    }
     if(this.layer.visible!==false){const band=bands.get(y)||[];band.push({x,y,r:x+w,b:y+h});bands.set(y,band);}
     // Leave any late tiles queued. New pen contact gets priority on the next pass.
     if((++rendered>=10&&ms!==Infinity)||performance.now()-started>=ms)break;
