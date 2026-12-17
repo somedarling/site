@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f4f1e8"><title>紙と画材</title>
-<link rel="apple-touch-icon" href="./icon-192.png"><link rel="manifest" href="./manifest.webmanifest"><link rel="stylesheet" href="./runtime-v29/style.css">
-<script defer src="./runtime-v29/water.js"></script><script defer src="./runtime-v29/graphite.js"></script><script defer src="./runtime-v29/dry-media.js"></script><script defer src="./runtime-v29/engine.js"></script><script defer src="./runtime-v29/color-picker.js"></script><script defer src="./runtime-v29/layer-color.js"></script><script defer src="./runtime-v29/app.js"></script>
+<link rel="apple-touch-icon" href="./icon-192.png"><link rel="manifest" href="./manifest.webmanifest"><link rel="stylesheet" href="./runtime-v30/style.css">
+<script defer src="./runtime-v30/water.js"></script><script defer src="./runtime-v30/graphite.js"></script><script defer src="./runtime-v30/dry-media.js"></script><script defer src="./runtime-v30/engine.js"></script><script defer src="./runtime-v30/color-picker.js"></script><script defer src="./runtime-v30/layer-color.js"></script><script defer src="./runtime-v30/app.js"></script>
 </head>
 <body>
 <header>
@@ -109,6 +109,14 @@
   <button id="layer-clear">描画内容を消去</button>
   <button id="layer-remove">削除</button>
  </div>
+ <details class="layer-parts" id="layer-parts" hidden>
+  <summary id="layer-parts-summary">構成レイヤー</summary>
+  <p class="note">キャンバスでの重なり順（上から下）</p>
+  <table aria-labelledby="layer-parts-summary">
+   <thead><tr><th scope="col">レイヤー名</th><th scope="col">合成モード</th><th scope="col">不透明度</th></tr></thead>
+   <tbody id="layer-parts-list"></tbody>
+  </table>
+ </details>
  <p class="note" id="layer-raster-limit" hidden>描画済みレイヤーの画像容量に達しました。結合や消去で空きを作れます。</p>
  <p class="note" id="layer-merge-note">結合するには両方のレイヤーを表示します。見た目の維持に元の合成が必要な場合は「外観保持」のレイヤーになります。</p>
  <p class="note" id="layer-group-note" hidden>描画・個別の合成設定・変形を行うには「結合を解除」を選びます。色調補正はまとめて適用できます。</p>

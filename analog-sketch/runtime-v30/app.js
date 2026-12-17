@@ -216,6 +216,36 @@
  }
  const layerMenu=$('layer-menu'), transformDialog=$('transform-dialog'), colorAdjustDialog=$('layer-color-dialog');
  let menuIndex=0, transformOrigin=null, transformSample=null, startingOpacity=null;
+ function partBlendLabel(mode){
+  return mode==='normal'?'通常':blendLabels[mode];
+ }
+ function describeParts(parts){
+  const runs=[];
+  // Layers are stored back to front. The list and menu show the top layer first.
+  for(const part of parts.slice().reverse()){
+   const previous=runs.at(-1);
+   if(previous?.mode===part.blend)previous.count++;
+   else runs.push({mode:part.blend,count:1});
+  }
+  const labels=runs.map(({mode,count})=>partBlendLabel(mode)+(count>1?' × '+count:''));
+  return '外観保持（'+labels.join(' ＋ ')+'）';
+ }
+ const percent=new Intl.NumberFormat('ja',{style:'percent',maximumFractionDigits:2});
+ function showLayerParts(parts){
+  const details=$('layer-parts'),list=$('layer-parts-list');
+  details.hidden=!parts;details.open=false;
+  if(!parts){list.replaceChildren();return;}
+  $('layer-parts-summary').textContent='構成レイヤー（'+parts.length+'枚）';
+  const rows=parts.slice().reverse().map(part=>{
+   const row=document.createElement('tr'),name=document.createElement('th');
+   name.scope='row';name.textContent=part.name;row.append(name);
+   for(const value of [partBlendLabel(part.blend),percent.format(part.opacity)]){
+    const cell=document.createElement('td');cell.textContent=value;row.append(cell);
+   }
+   return row;
+  });
+  list.replaceChildren(...rows);
+ }
  function layersUI({reveal=false}={}){
   const list=$('layer-list'), scroll=list.scrollTop;
   const rows=drawing.layers.map((layer,i)=>{
@@ -226,7 +256,10 @@
    cell.dataset.layerIndex=i;
    const name=document.createElement('span');name.className='layer-name';name.textContent=layer.name;
    const blend=document.createElement('small');
-   blend.textContent=[layer.parts?'外観保持':blendLabels[layer.blend],layer.clipped?'クリップ':'',layer.alphaLock?'ロック':''].filter(Boolean).join(' · ');
+   if(layer.parts){
+    button.classList.add('layer-with-parts');
+    blend.textContent=describeParts(layer.parts);
+   }else blend.textContent=[blendLabels[layer.blend],layer.clipped?'クリップ':'',layer.alphaLock?'ロック':''].filter(Boolean).join(' · ');
    button.type='button';button.append(thumb,name,blend);button.setAttribute('aria-pressed',String(drawing.active===i));
    button.onclick=()=>{if(drawing.active!==i)dryMedia();drawing.active=i;layersUI();changed();};
    const visibility=document.createElement('button');
@@ -609,6 +642,7 @@
   $('layer-clear').disabled=!rasterCount;
   $('layer-color').disabled=!rasterCount;
   $('layer-unmerge').hidden=$('layer-group-note').hidden=!layer.parts;
+  showLayerParts(layer.parts);
   $('layer-merge').disabled=!lower?.visible||!layer.visible;
   $('layer-remove').disabled=drawing.layers.length<2;
  }

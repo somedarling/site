@@ -70,3 +70,14 @@ dialog{width:min(92vw,455px);padding:18px;border:1px solid var(--line);border-ra
 #layer-color-controls label{display:grid;grid-template-columns:minmax(0,1fr) minmax(6rem,1fr) 3.6rem;margin:.38rem 0}
 #layer-color-controls input{width:100%;margin:0}
 #layer-color-controls output{font-variant-numeric:tabular-nums;text-align:right}
+
+.layer-row .layer-with-parts{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:.55rem;row-gap:.1rem}
+.layer-with-parts .layer-thumb{grid-row:span 2}
+.layer-row .layer-with-parts small{max-width:none;grid-column:2;font-size:.72rem;line-height:1.35}
+.layer-parts{margin:.85rem 0}
+.layer-parts summary{cursor:pointer;font-size:.88rem;font-weight:650}
+.layer-parts .note{margin:.45rem 0}
+.layer-parts table{width:100%;border-collapse:collapse;font-size:.8rem}
+.layer-parts th,.layer-parts td{padding:.4rem .32rem;text-align:left;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.layer-parts tbody th{font-weight:500;max-width:13rem}
+.layer-parts :is(th,td):last-child{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
