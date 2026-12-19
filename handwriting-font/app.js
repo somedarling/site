@@ -53,7 +53,6 @@ function indexProject() {
   registeredCount+=Number(containsInk(item));
  }
 }
-let adjusting = false;
 const metricDefaults = H.standardMetrics();
 const percentMetrics = new Set(['scale','stretchX','stretchY']);
 const metricOrder = ['x','y','scale','weight','rotate','advance','stretchX','stretchY'];
@@ -61,14 +60,8 @@ const metricLabels = {scale:'大きさ',stretchX:'横幅',stretchY:'高さ',weig
  rotate:'角度',x:'左右位置',y:'上下位置',advance:'送り幅'};
 const metricOutput = (key,value) => percentMetrics.has(key) ? value + '%' :
  key === 'rotate' ? value + '°' : (['weight','x','y'].includes(key) && value > 0 ? '+' : '') + value;
+const transformed = metrics => ['x','y','scale','stretchX','stretchY','rotate'].some(key=>metrics[key]!==metricDefaults[key]);
 const defaultMetric = (current,key) => current.metrics[key] === metricDefaults[key] && (key !== 'weight' || !current.imageStroke);
-function setAdjusting(value) {
- adjusting = value;
- paper.classList.toggle('adjusting', value);
- $('draw-mode').setAttribute('aria-pressed', String(!value));
- $('adjust-mode').setAttribute('aria-pressed', String(value));
- $('drawing-hint').textContent = value ? '描くときと同じ倍率で調整を表示します。枠の外に移動した部分は表示範囲から外れます。' : '正方形の内側に描けます。';
-}
 for (const key of metricOrder) {
  const [min,max,step] = H.metricLimits[key];
  const row = document.createElement('div'), label = document.createElement('label');
@@ -85,7 +78,6 @@ for (const key of metricOrder) {
   if (stroke || !ready || importing || reading) return;
   const value = Number(slider.value);
   if (value === glyph().metrics[key]) return;
-  setAdjusting(true);
   metricStart ??= glyph();
   applyGlyph({...glyph(),metrics:{...glyph().metrics,[key]:value}});
  });
@@ -93,7 +85,7 @@ for (const key of metricOrder) {
  reset.onclick = () => {
   const current = glyph();
   if (!ready || stroke || importing || reading || defaultMetric(current,key)) return;
-  finishMetrics(); setAdjusting(true);
+  finishMetrics();
   const next = {...current,metrics:{...current.metrics,[key]:metricDefaults[key]}};
   if (key === 'weight' && next.imageStroke) next.imageStroke = 0;
   commitGlyph(next);
@@ -102,14 +94,6 @@ for (const key of metricOrder) {
  row.append(label,reset); $('metrics').append(row);
  if (key === 'advance') $('metrics').append($('advance-help'));
 }
-$('draw-mode').onclick = () => {
- if (stroke) return;
- finishMetrics(); setAdjusting(false); repaint();
-};
-$('adjust-mode').onclick = () => {
- if (stroke) return;
- setAdjusting(true); $('glyph-adjustments').open = true; repaint();
-};
 function status(message, problem = false) {
  $('status').textContent = message;
  $('status').classList.toggle('error', problem);
@@ -123,10 +107,11 @@ const imageFromStorage = key => H.readStoredImage(db,key);
 let savedGlyphs = {}, needsFullSave = false;
 const pendingGlyphs = new Map();
 const glyphKey = char => 'glyph:' + char;
-function readStorage() {
+function readStorage(withBackup = false) {
  return new Promise((resolve, reject) => {
   const tx = db.transaction('projects'), store = tx.objectStore('projects');
   const request = store.get('current');
+  const backupRequest = withBackup ? store.get('backup') : null;
   let record;
   request.onsuccess = () => {
    record = request.result;
@@ -141,7 +126,7 @@ function readStorage() {
     row.continue();
    };
   };
-  tx.oncomplete = () => resolve(record);
+  tx.oncomplete = () => resolve(withBackup ? {record,backup:backupRequest.result} : record);
   tx.onabort = () => reject(tx.error);
  });
 }
@@ -156,6 +141,18 @@ function writeStorage(snapshot, edits) {
   const {glyphs, ...metadata} = snapshot;
   request.onsuccess = () => {
    if ((request.result?.revision || 0) !== storedRevision) { conflict = true; tx.abort(); return; }
+   const previous=request.result;
+   if(previous){
+    const oldGlyphs=previous.separateGlyphs?savedGlyphs:previous.project.glyphs;
+    const changedChars=edits?[...edits.keys()]:new Set([...Object.keys(oldGlyphs),...Object.keys(glyphs)]);
+    const delta=[];
+    for(const char of changedChars){
+     const old=oldGlyphs[char],next=edits?edits.get(char):glyphs[char];
+     if((old??null)!==(next??null))delta.push([char,old??null]);
+    }
+    const {glyphs:unused,...previousMetadata}=previous.project;
+    store.put({date:Date.now(),metadata:previousMetadata,delta},'backup');
+   }
    if (edits === undefined) {
     for (const [char,item] of Object.entries(glyphs)) if (item !== savedGlyphs[char]) store.put(item,glyphKey(char));
     for (const char of Object.keys(savedGlyphs)) if (!Object.hasOwn(glyphs,char)) store.delete(glyphKey(char));
@@ -167,6 +164,7 @@ function writeStorage(snapshot, edits) {
   };
   tx.oncomplete = () => {
    storedRevision=revision;
+   if(revision>1)$('restore-auto-backup').disabled=false;
    if(edits===undefined) savedGlyphs={...glyphs};
    else for(const [char,item] of edits) {
     if(item)savedGlyphs[char]=item;
@@ -205,6 +203,31 @@ function flush() {
  });
  return saving;
 }
+$('restore-auto-backup').onclick = async () => {
+ if (!ready || !db || stroke || importing || reading) return;
+ finishMetrics();
+ if (!confirm('ブラウザに保存された直前の版を復元しますか？')) return;
+ const button=$('restore-auto-backup');
+ button.disabled=true;
+ try {
+  if (!await flush() && dirty) return;
+  importing=true;
+  const {record,backup}=await readStorage(true);
+  if(!backup||record?.revision!==storedRevision) throw Error('バックアップを確認できませんでした。');
+  const glyphs={...record.project.glyphs};
+  for(const [char,item] of backup.delta) {
+   if(item) glyphs[char]=item;
+   else delete glyphs[char];
+  }
+  const restored=H.validate({...backup.metadata,glyphs},true);
+  await writeStorage(restored);
+  project=restored;dirty=false;needsFullSave=false;pendingGlyphs.clear();
+  undo.clear();redo.clear();indexProject();
+  showSettings();displayLibrary();refreshEditor();schedulePreview();
+  status('ブラウザのバックアップを復元しました。');
+ } catch(error) {status(error.message,true);}
+ finally { importing=false;button.disabled=false; }
+};
 $('retry').onclick = flush;
 document.addEventListener('visibilitychange', () => {
  if (document.visibilityState === 'hidden') { finishStroke(); finishMetrics(); flush(); }
@@ -275,8 +298,6 @@ $('add-form').onsubmit = event => {
 };
 function selectGlyph(char) {
  finishStroke(); finishMetrics(); character = char;
- if (hasImage(glyph())) setAdjusting(true);
- else if (!hasInk(char)) setAdjusting(false);
  displayLibrary(); refreshEditor(); schedulePreview();
 }
 function refreshEditor(repaintInk = true) {
@@ -347,7 +368,7 @@ $('undo').onclick = () => restoreHistory(undo, redo);
 $('redo').onclick = () => restoreHistory(redo, undo);
 $('reset-metrics').onclick = () => {
  if (!ready || stroke || importing || reading || $('reset-metrics').disabled) return;
- finishMetrics(); setAdjusting(true);
+ finishMetrics();
  const next = {...glyph(),metrics:H.standardMetrics()};
  if (next.imageStroke) next.imageStroke = 0;
  commitGlyph(next);
@@ -536,14 +557,7 @@ function writingInset(current) {
 function paintGlyph(current) {
  const inset = writingInset(current);
  setEditorFrame(inset);
- $('legacy-view').hidden = adjusting || inset !== 0;
- if (!adjusting) {
-  if (!hasImage(current) && hasLegacyMargin && canvas.width === legacySurface.width) {
-   ctx.clearRect(0,0,H.SIZE,H.SIZE);
-   ctx.drawImage(legacySurface,0,0,H.SIZE,H.SIZE);
-  } else paintInk(ctx,current,canvasImage);
-  return;
- }
+ $('legacy-view').hidden = inset !== 0;
  ctx.clearRect(0,0,H.SIZE,H.SIZE);
  if (!current.metrics.weight) {
   renderAdjusted(ctx,current.metrics,target => renderInk(target,current,canvasImage));
@@ -661,10 +675,11 @@ function glyphPointCount(glyph) {
  return pointCounts.get(glyph);
 }
 const clamp = (x, lo = 0, hi = H.SIZE) => Math.max(lo, Math.min(x, hi));
-function drawingPoint(event, {rect, inset, end}) {
+function drawingPoint(event, {rect, inset, end, inverse}) {
  const span = end - inset;
- return [inset + (event.clientX - rect.left) * span / rect.width,
-  inset + (event.clientY - rect.top) * span / rect.height];
+ const x = inset + (event.clientX - rect.left) * span / rect.width;
+ const y = inset + (event.clientY - rect.top) * span / rect.height;
+ return [x * inverse.a + y * inverse.c + inverse.e, x * inverse.b + y * inverse.d + inverse.f];
 }
 function inDrawingFrame([x, y], {inset, end}) {
  return x >= inset && x <= end && y >= inset && y <= end;
@@ -682,7 +697,8 @@ function appendPoint(point) {
  }
  stroke.points.push(point);
  stroke.remaining--;
- drawPart(stroke,point,previous,ctx,stroke.pencilPath);
+ if(stroke.transformed)renderAdjusted(ctx,stroke.metrics,target=>H.withDrawingClip(target,!!stroke.inset,()=>drawPart(stroke,point,previous,target,stroke.pencilPath)));
+ else drawPart(stroke,point,previous,ctx,stroke.pencilPath);
 }
 function addPoint(event, final = false) {
  const position = drawingPoint(event, stroke);
@@ -712,8 +728,10 @@ function addPoint(event, final = false) {
  stroke.filtered = null;
 }
 canvas.addEventListener('pointerdown', event => {
- if (!ready || importing || reading || adjusting || imageLoading || imageError || stroke || event.button !== 0) return;
- const frame = {rect:canvas.getBoundingClientRect(), inset:editorInset, end:H.SIZE - editorInset};
+ if (!ready || importing || reading || imageLoading || imageError || stroke || event.button !== 0) return;
+ const metrics = glyph().metrics;
+ const frame = {rect:canvas.getBoundingClientRect(), inset:editorInset, end:H.SIZE - editorInset,
+  metrics, transformed:transformed(metrics), inverse:new DOMMatrix(H.glyphTransform(metrics)).inverse()};
  if (!frame.rect.width || !frame.rect.height || !inDrawingFrame(drawingPoint(event, frame), frame)) return;
  event.preventDefault();
  finishMetrics();
@@ -767,7 +785,7 @@ function finishStroke() {
  if (graphite && pencilDensity !== 100) pencil.pencilDensity = pencilDensity;
  const added = segments.map(points => ({tool, width, points:H.packPoints(points), ...(inset ? {bounded:true} : {}), ...pencil}));
  const next = {...current, strokes:[...current.strokes, ...added]};
- if (tool === 'eraser') {
+ if (tool === 'eraser' && Object.keys(metricDefaults).every(key=>defaultMetric(current,key))) {
   // A fully erased glyph is unregistered. Undo still holds its former strokes.
   const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
   let ink = false;
@@ -778,7 +796,7 @@ function finishStroke() {
  replaceGlyph(next);
  libraryRegistrationChanged ||= containsInk(current)!==containsInk(next);
  pendingTiles.add(character);
- refreshEditor(false);
+ refreshEditor(transformed(current.metrics)||!!current.metrics.weight);
  resizeInk();
  dirty=true; status('保存待ち');
  settleDrawing();
@@ -1141,7 +1159,6 @@ async function restore(replace) {
    await pendingImages?.discardUnused(retained).catch(() => {});
   }
   project = next; dirty = false; pendingGlyphs.clear(); needsFullSave=false; indexProject();
-  if(hasImage(glyph()))setAdjusting(true);
   undo.clear(); redo.clear(); metricStart = null;
   pendingImages = null; incoming = null; $('import-dialog').close();
   showSettings(); displayLibrary(); refreshEditor(); schedulePreview(); status('端末に保存済み');
@@ -1157,7 +1174,8 @@ $('replace').onclick = () => restore(true);
  try {
   db = await H.openProjectStorage();
   await H.keepProjectImages(db);
-  const record = await readStorage();
+  const {record,backup} = await readStorage(true);
+  $('restore-auto-backup').disabled = !backup;
   if (record) {
    project = H.validate(record.project, true);
    if (record.separateGlyphs) savedGlyphs = {...project.glyphs};
@@ -1171,7 +1189,6 @@ $('replace').onclick = () => restore(true);
  }
  ready = true;
  indexProject();
- if(hasImage(glyph()))setAdjusting(true);
  $('import-file').disabled = false;
  showSettings(); displayLibrary(); refreshEditor(); schedulePreview();
 })();

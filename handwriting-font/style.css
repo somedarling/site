@@ -45,7 +45,6 @@ progress{width:100%;height:.53rem;display:block;accent-color:var(--accent)}
 .paper{width:min(100%,340px);width:min(100%,clamp(180px,52svh,340px));aspect-ratio:1;margin-inline:auto;border:1px dashed #9685b7;position:relative;background:#fffdfa;isolation:isolate}
 #ink,.guides{position:absolute;inset:0;width:100%;height:100%}
 #ink{display:block;touch-action:none;user-select:none;-webkit-user-select:none;cursor:crosshair}
-.paper.adjusting #ink{cursor:default}
 .glyph-thumb{display:block;width:100%;height:30px;object-fit:contain}
 .glyph-grid button:has(.glyph-thumb){font-size:.72rem}
 .guides{pointer-events:none;overflow:hidden}
