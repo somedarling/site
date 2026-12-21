@@ -83,6 +83,7 @@
   }
   function forgetDownload(){
     $('export-result').hidden=true;
+    $('filter-save-status').hidden=true;
     $('export-preview').removeAttribute('src');$('download').removeAttribute('href');
     if(activeDownload)URL.revokeObjectURL(activeDownload);
     activeDownload=null;
@@ -646,14 +647,20 @@
   }
   $('undo').onclick=()=>restore(step-1);$('redo').onclick=()=>restore(step+1);
   $('reset').onclick=()=>{settings=blank();rectangle=true;commit();selectTab('filter');message('元の写真に戻しました。')};
-  $('save').onclick=async()=>{
-    if(!source||!rendered||saving)return;
+  async function saveImage(fromFilter=false){
+    if(!source||saving)return;
+    if(!rendered&&!fromFilter)return;
+    const quickStatus=$('filter-save-status');
+    const report=text=>{
+      message(text);
+      if(fromFilter){quickStatus.textContent=text;quickStatus.hidden=false;}
+    };
     saving=true;$('editor').disabled=true;$('crop-tools').disabled=true;$('left').disabled=$('right').disabled=true;
     const {format,stampEnabled}=settings;
     const token=loadNumber,mime='image/'+format,quality=Number(settings.quality);
     const suffix=format==='jpeg'?'jpg':'png';
     const name=filename.replace(/\.[^.]+$/,'')+(stampEnabled?'-切手.':'-補正.')+suffix;
-    message('保存用の画像を作成しています…');
+    report('保存用の画像を作成しています…');
     try{
       await new Promise(resolve=>setTimeout(resolve,30));
       if(token!==loadNumber)return;
@@ -677,10 +684,13 @@
       $('export-result').hidden=false;$('next-photo').hidden=false;
       link.click();
       message('ダウンロードを開始しました。保存先はブラウザや「ファイル」アプリで確認できます。');
+      if(fromFilter)$('export-result').scrollIntoView({block:'start'});
       geometricCache=null;
-    }catch{message('保存用の画像を作れませんでした。長辺を短くして再試行してください。')}
+    }catch{report('保存用の画像を作れませんでした。長辺を短くして再試行してください。')}
     finally{saving=false;$('editor').disabled=!source;$('crop-tools').disabled=!source;$('left').disabled=$('right').disabled=!source}
-  };
+  }
+  $('save').onclick=()=>saveImage();
+  $('filter-save').onclick=()=>saveImage(true);
   $('example').onclick=()=>{
     ++loadNumber;
     const sample=new Image();
