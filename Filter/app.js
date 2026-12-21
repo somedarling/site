@@ -11,9 +11,17 @@
   };
   const baseTone={balance:31,shadow:12,vibrance:3,grain:44};
   const presets={
-    natural:'ナチュラル補正', morning:'モーニング', clear:'クリア',
+    natural:'ナチュラル補正', deliciousSoft:'デリシャス（ソフト）', deliciousStrong:'デリシャス（フォーカス）', morning:'モーニング', clear:'クリア',
     copic:'コピック向け', soft:'ふんわり明るめ',
   };
+  const deliciousPresets={deliciousSoft:DELICIOUS_ADJ,deliciousStrong:DELICIOUS_STRONG_ADJ};
+  const isDelicious=name=>Object.hasOwn(deliciousPresets,name);
+  const usesMuseControls=name=>name==='natural'||isDelicious(name);
+  const deliciousSliders=[
+    ['deliYellow','黄色味'],['deliSharp','中央のシャープネス'],
+    ['deliBlur','周辺ぼかしの強さ'],['deliBlurRange','周辺ぼかしの範囲'],
+    ['deliVignette','周辺減光の強さ'],['deliVignetteRange','周辺減光の範囲']
+  ];
   const naturalControls={
     brightness:'bright',contrast:'contrast',saturation:'sat',temperature:'temp',whiten:'paper',
     shadow:'shadow',lift:'lift',line:'line',sharp:'sharp',noise:'denoise',grain:'paperTex'
@@ -23,6 +31,7 @@
     sharp:[0,100],noise:[0,100]
   };
   const controls=[
+    ...deliciousSliders.map(([key,label])=>[key,label,0,100,'delicious-controls']),
     ['strength','補正の強さ',0,100,'strength-wrap'],
     ['exposure','露光量',-50,50,'color'],
     ['lookStrength','フィルタの濃さ',0,100,'look-wrap'],
@@ -103,9 +112,14 @@
   function setPreset(target,name){
     for(const [control] of toneControls)target[control]=presets[name]?(baseTone[control]??0):0;
     target.preset=name;
-    target.layered=!!presets[name]&&name!=='natural';
+    target.layered=!!presets[name]&&!usesMuseControls(name);
     if(name==='natural'){
       for(const [control,field] of Object.entries(naturalControls))target[control]=MuseNatural.defaults[field];
+    }
+    if(isDelicious(name)){
+      const adjustments=deliciousPresets[name];
+      for(const [control,field] of Object.entries(naturalControls))target[control]=adjustments[field];
+      for(const [control] of deliciousSliders)target[control]=adjustments[control];
     }
     target.naturalProfile=target.layered;
     target.lookStrength=target.layered?100:0;
@@ -118,8 +132,10 @@
       const stored=JSON.parse(localStorage.getItem(key));
       if(!stored||typeof stored!=='object')return setPreset(next,'natural');
       const storedMuse=stored.preset==='natural'&&Number.isFinite(stored.lift);
+      const storedDelicious=isDelicious(stored.preset);
+      if(storedDelicious)setPreset(next,stored.preset);
       for(const [name,,min,max] of controls){
-        const [lower,upper]=(storedMuse&&naturalRanges[name])||[min,max];
+        const [lower,upper]=((storedMuse||storedDelicious)&&naturalRanges[name])||[min,max];
         if(Number.isFinite(stored[name]))next[name]=E.clamp(stored[name],lower,upper);
       }
       for(const name of ['stampEnabled','stampShadow','signatureEnabled'])if(typeof stored[name]==='boolean')next[name]=stored[name];
@@ -141,7 +157,7 @@
           setPreset(next,stored.preset);
         }
       }
-      if(stored.layered===true&&presets[stored.preset]){
+      if(stored.layered===true&&presets[stored.preset]&&!storedDelicious){
         next.layered=true;
         next.naturalProfile=true;
         next.lookStrength=Number.isFinite(stored.lookStrength)?E.clamp(stored.lookStrength,0,100):100;
@@ -155,7 +171,8 @@
     return next;
   }
   function update(){
-    const muse=settings.preset==='natural';
+    const muse=usesMuseControls(settings.preset);
+    $('delicious-controls').hidden=!isDelicious(settings.preset);
     for(const [name,,min,max] of controls){
       const range=$(name),[lower,upper]=(muse&&naturalRanges[name])||[min,max];
       range.min=lower;range.max=upper;range.value=settings[name];
@@ -285,6 +302,14 @@
   function renderImage(max,corrected,keep=true){
     const geometry=geometryFor(max,keep);
     if(!corrected)return geometry.image;
+    if(isDelicious(settings.preset)){
+      const adjustments={...DEFAULT_ADJ,...deliciousPresets[settings.preset]};
+      for(const [control,field] of Object.entries(naturalControls))adjustments[field]=settings[control];
+      for(const [control] of deliciousSliders)adjustments[control]=settings[control];
+      const output=applyAdjustments(geometry.image,adjustments);
+      if(!keep){geometry.image.width=0;geometry.image.height=0;}
+      return output;
+    }
     if(settings.preset==='natural'){
       const adjustments={...MuseNatural.defaults};
       for(const [control,field] of Object.entries(naturalControls))adjustments[field]=settings[control];
@@ -400,7 +425,8 @@
       output.setAttribute('aria-label',corners?'トリミング範囲':view==='before'?'補正前のプレビュー':'補正後のプレビュー');
       $('image-box').classList.toggle('transparent',settings.stampEnabled&&!fullCrop&&view!=='before');
       before.hidden=!split;$('divider').hidden=!split;$('split-control').hidden=!split;$('corners').hidden=!corners;
-      const previewMax=settings.preset==='natural'&&!fullCrop
+      const previewMax=isDelicious(settings.preset)&&!fullCrop ? Number(settings.size)
+        : settings.preset==='natural'&&!fullCrop
         ? Math.min(1600,Number(settings.size))
         : Math.min(1150,Math.max(650,Math.ceil($('stage').clientWidth*1.35)));
       if(fullCrop)showRaw(output,rotated(previewMax));
@@ -441,7 +467,7 @@
   $('split').oninput=updateSplit;
   window.addEventListener('resize',fitDisplay);
   function applyPreset(name){
-    if(settings.layered&&presets[name]&&name!=='natural'){
+    if(settings.layered&&presets[name]&&!usesMuseControls(name)){
       settings.preset=name;
       settings.lookStrength=100;
     }else setPreset(settings,name);

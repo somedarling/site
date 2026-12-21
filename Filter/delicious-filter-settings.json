@@ -1,0 +1,451 @@
+{
+  "meta": {
+    "name": "アナログ絵加工 デリシャス（ソフト）／デリシャス（強）（フォーカス）設定値",
+    "exportedAt": "2026-12-21",
+    "source": "Museスペース「アナログ絵加工」(anaroguhui-ozhi-si) index.html",
+    "companionFiles": [
+      "デリシャス_設計書.md",
+      "delicious-filter.js"
+    ],
+    "notes": [
+      "プリセットは DEFAULT_ADJ と重ねて使う（Object.assign({}, DEFAULT_ADJ, DELICIOUS_ADJ)）。DELICIOUS_ADJ 単体には wbR/wbG/wbB が無い。",
+      "ソフトと強の違いは deliBlur / deliBlurRange / deliVignette / deliVignetteRange の4項目だけ。色調・黄色味・中央シャープネスは共通。",
+      "morning / delicious はスライダーに出ない内部値。deli* は独立スライダーで調整でき、0でその効果だけ無効になる。",
+      "画素値は sRGB 0〜255 のまま計算し、リニア化しない。輝度係数は Rec.709 (0.2126, 0.7152, 0.0722)。",
+      "ぼかし半径等の一部は画像の長辺 maxDim から決まるため、適用解像度で仕上がりがわずかに変わる。"
+    ]
+  },
+  "parameterDefinitions": [
+    {
+      "key": "bright",
+      "label": "明るさ",
+      "range": [
+        -100,
+        100
+      ],
+      "default": 0
+    },
+    {
+      "key": "contrast",
+      "label": "コントラスト",
+      "range": [
+        -100,
+        100
+      ],
+      "default": 0
+    },
+    {
+      "key": "sat",
+      "label": "彩度",
+      "range": [
+        -100,
+        100
+      ],
+      "default": 0
+    },
+    {
+      "key": "temp",
+      "label": "色温度",
+      "range": [
+        -100,
+        100
+      ],
+      "default": 0,
+      "note": "正で暖かく（黄み）、負で涼しく（青み）。中間調中心に重み付け"
+    },
+    {
+      "key": "lift",
+      "label": "暗い部分を持ち上げ",
+      "range": [
+        0,
+        100
+      ],
+      "default": 0,
+      "note": "ガンマ gamma=1/(1+lift/160)"
+    },
+    {
+      "key": "paper",
+      "label": "紙を白く",
+      "range": [
+        0,
+        100
+      ],
+      "default": 0
+    },
+    {
+      "key": "shadow",
+      "label": "影を軽く",
+      "range": [
+        0,
+        100
+      ],
+      "default": 0
+    },
+    {
+      "key": "paperTex",
+      "label": "紙目抑制",
+      "range": [
+        0,
+        100
+      ],
+      "default": 0
+    },
+    {
+      "key": "line",
+      "label": "線の濃さ",
+      "range": [
+        0,
+        100
+      ],
+      "default": 0
+    },
+    {
+      "key": "sharp",
+      "label": "シャープ（全体）",
+      "range": [
+        0,
+        100
+      ],
+      "default": 0
+    },
+    {
+      "key": "denoise",
+      "label": "ノイズ軽減",
+      "range": [
+        0,
+        100
+      ],
+      "default": 0
+    },
+    {
+      "key": "morning",
+      "label": "モーニング風 色域別補正の強さ（内部値）",
+      "range": [
+        0,
+        100
+      ],
+      "default": 0,
+      "slider": false
+    },
+    {
+      "key": "delicious",
+      "label": "デリシャス風 色域別補正＋局所コントラストの強さ（内部値）",
+      "range": [
+        0,
+        100
+      ],
+      "default": 0,
+      "slider": false
+    },
+    {
+      "key": "deliYellow",
+      "label": "黄色味",
+      "range": [
+        0,
+        100
+      ],
+      "default": 0
+    },
+    {
+      "key": "deliSharp",
+      "label": "中央のシャープネス",
+      "range": [
+        0,
+        100
+      ],
+      "default": 0
+    },
+    {
+      "key": "deliBlur",
+      "label": "周辺ぼかしの強さ",
+      "range": [
+        0,
+        100
+      ],
+      "default": 0
+    },
+    {
+      "key": "deliBlurRange",
+      "label": "周辺ぼかしの範囲",
+      "range": [
+        0,
+        100
+      ],
+      "default": 0
+    },
+    {
+      "key": "deliVignette",
+      "label": "周辺減光の強さ",
+      "range": [
+        0,
+        100
+      ],
+      "default": 0
+    },
+    {
+      "key": "deliVignetteRange",
+      "label": "周辺減光の範囲",
+      "range": [
+        0,
+        100
+      ],
+      "default": 0
+    },
+    {
+      "key": "wbR",
+      "label": "ホワイトバランス倍率 R",
+      "default": 1
+    },
+    {
+      "key": "wbG",
+      "label": "ホワイトバランス倍率 G",
+      "default": 1
+    },
+    {
+      "key": "wbB",
+      "label": "ホワイトバランス倍率 B",
+      "default": 1
+    }
+  ],
+  "presets": {
+    "default": {
+      "bright": 0,
+      "contrast": 0,
+      "sat": 0,
+      "temp": 0,
+      "paper": 0,
+      "shadow": 0,
+      "lift": 0,
+      "line": 0,
+      "sharp": 0,
+      "denoise": 0,
+      "paperTex": 0,
+      "morning": 0,
+      "delicious": 0,
+      "deliYellow": 0,
+      "deliBlur": 0,
+      "deliBlurRange": 0,
+      "deliVignette": 0,
+      "deliVignetteRange": 0,
+      "deliSharp": 0,
+      "wbR": 1,
+      "wbG": 1,
+      "wbB": 1
+    },
+    "natural": {
+      "label": "ナチュラル補正（モーニング風・自動補正）",
+      "bright": 10,
+      "contrast": 4,
+      "sat": 4,
+      "temp": 5,
+      "paper": 30,
+      "shadow": 20,
+      "lift": 6,
+      "line": 8,
+      "sharp": 10,
+      "denoise": 3,
+      "paperTex": 26,
+      "morning": 75,
+      "wbR": 1.01,
+      "wbG": 0.99,
+      "wbB": 0.99
+    },
+    "deliciousSoft": {
+      "label": "デリシャス（ソフト）／全体をきれいに",
+      "bright": 11,
+      "contrast": 9,
+      "sat": 11,
+      "temp": 5,
+      "paper": 34,
+      "shadow": 22,
+      "lift": 6,
+      "line": 14,
+      "sharp": 52,
+      "denoise": 3,
+      "paperTex": 14,
+      "delicious": 88,
+      "deliYellow": 60,
+      "deliBlur": 38,
+      "deliBlurRange": 44,
+      "deliVignette": 50,
+      "deliVignetteRange": 55,
+      "deliSharp": 65
+    },
+    "deliciousStrong": {
+      "label": "デリシャス（強）（フォーカス）／中央にフォーカス",
+      "bright": 11,
+      "contrast": 9,
+      "sat": 11,
+      "temp": 5,
+      "paper": 34,
+      "shadow": 22,
+      "lift": 6,
+      "line": 14,
+      "sharp": 52,
+      "denoise": 3,
+      "paperTex": 14,
+      "delicious": 88,
+      "deliYellow": 60,
+      "deliBlur": 75,
+      "deliBlurRange": 70,
+      "deliVignette": 80,
+      "deliVignetteRange": 75,
+      "deliSharp": 65
+    },
+    "otherOneTapPresets": [
+      {
+        "name": "線画はっきり",
+        "adj": {
+          "bright": 8,
+          "contrast": 20,
+          "sat": 8,
+          "temp": 4,
+          "paper": 42,
+          "shadow": 28,
+          "lift": 10,
+          "line": 36,
+          "sharp": 26,
+          "denoise": 5,
+          "paperTex": 15
+        }
+      },
+      {
+        "name": "コピック向け",
+        "adj": {
+          "bright": 8,
+          "contrast": 12,
+          "sat": 12,
+          "temp": 6,
+          "paper": 35,
+          "shadow": 30,
+          "lift": 8,
+          "line": 12,
+          "sharp": 15,
+          "denoise": 4,
+          "paperTex": 12
+        }
+      },
+      {
+        "name": "ふんわり明るめ",
+        "adj": {
+          "bright": 18,
+          "contrast": -6,
+          "sat": 2,
+          "temp": 7,
+          "paper": 38,
+          "shadow": 30,
+          "lift": 22,
+          "line": 0,
+          "sharp": 6,
+          "denoise": 5,
+          "paperTex": 18
+        }
+      }
+    ]
+  },
+  "softVsStrongDifference": {
+    "common": "上記以外の全項目（bright/contrast/sat/temp/paper/shadow/lift/line/sharp/denoise/paperTex/delicious/deliYellow/deliSharp）は同一",
+    "deliBlur": {
+      "soft": 38,
+      "strong": 75
+    },
+    "deliBlurRange": {
+      "soft": 44,
+      "strong": 70
+    },
+    "deliVignette": {
+      "soft": 50,
+      "strong": 80
+    },
+    "deliVignetteRange": {
+      "soft": 55,
+      "strong": 75
+    }
+  },
+  "derivedCoefficients": {
+    "common": {
+      "deliciousK": 0.88,
+      "yellowK": 0.6,
+      "deliSharpK": 0.65,
+      "brightAdd": 9.9,
+      "contrastFactor": 1.09,
+      "saturationFactor": 1.11,
+      "tempShift": 0.05,
+      "tempGainR": 1.0075,
+      "tempGainB": 0.9925,
+      "liftGamma": 0.9638554216867469,
+      "paperK": 0.34,
+      "shadowK": 0.22,
+      "lineK": 0.14,
+      "sharpAmount": 0.3016,
+      "clarityAmount": 0.3872,
+      "deliSharpAmount": 0.9425,
+      "hueShiftMaxDeg": 7.5
+    },
+    "soft": {
+      "deliBlurK": 0.38,
+      "deliBlurRangeK": 0.44,
+      "deliVignetteK": 0.5,
+      "deliVignetteRangeK": 0.55,
+      "blurStart": 0.7772,
+      "vignetteStart": 0.455,
+      "blurMixMedMax": 0.459,
+      "blurMixStrongMax": 0.347,
+      "vignetteFactorMin": 0.865
+    },
+    "strong": {
+      "deliBlurK": 0.75,
+      "deliBlurRangeK": 0.7,
+      "deliVignetteK": 0.8,
+      "deliVignetteRangeK": 0.75,
+      "blurStart": 0.616,
+      "vignetteStart": 0.275,
+      "blurMixMedMax": 0.6625,
+      "blurMixStrongMax": 0.5875,
+      "vignetteFactorMin": 0.784
+    }
+  },
+  "radialModel": {
+    "center": "画像中心 (w/2, h/2)",
+    "distance": "d = sqrt(((x-w/2)/(w/2))^2 + ((y-h/2)/(h/2))^2)。中心で0、四辺中央で1、四隅で約1.414",
+    "smoothstep": "smoothstep(a,b,x): t=clamp((x-a)/(b-a),0,1); return t*t*(3-2*t)",
+    "peripheralBlur": {
+      "blurStart": "1.05 - deliBlurRangeK*0.62",
+      "mixMed": "m1 = smoothstep(blurStart, blurStart+0.55, d) * (0.25 + 0.55*deliBlurK)",
+      "mixStrong": "m2 = smoothstep(blurStart+0.30, 1.38, d) * (0.10 + 0.65*deliBlurK)",
+      "blend": "r,g,b を中ぼかし画像へ m1 だけ寄せ、続けて強ぼかし画像へ m2 だけ寄せる（逐次混合）",
+      "blurImages": "blurredCopyData(work, targetLong)。長辺 targetLong まで縮小→元寸法へ拡大（imageSmoothingQuality='high'、拡大描画2回）。med: max(40, round(maxDim*(0.30-0.16*deliBlurK)))、strong: max(20, round(maxDim*(0.13-0.08*deliBlurK)))"
+    },
+    "vignette": {
+      "vignetteStart": "0.95 - deliVignetteRangeK*0.90",
+      "curve": "s = smoothstep(vignetteStart, 1.42, d); factor = 1 - deliVignetteK*0.27*s^1.15; r,g,b に factor を掛ける"
+    },
+    "centerSharpness": {
+      "weight": "centerW = 1 - smoothstep(0.25, 0.95, d)",
+      "radius": "clamp(round(maxDim/300), 2, 6) px の boxBlurWide（横縦2回ずつのボックスぼかし）",
+      "amount": "deliSharpK*1.45（プリセットでは 0.65*1.45=0.9425）"
+    },
+    "clarityLocalContrast": {
+      "weight": "centerW = 1 - smoothstep(0.30, 1.05, d); amtHere = deliciousK*0.44*(0.50+0.95*centerW)",
+      "radius": "clamp(round(maxDim/160), 3, 10) px の boxBlurWide"
+    }
+  },
+  "processingOrder": [
+    "0. 幾何（回転・傾き・台形・切り抜き）で土台画像を作る。プレビューは長辺1600pxまで、書き出しは選択サイズ（既定 長辺1600px、元の大きさの場合は最大4200px）",
+    "1. 影を軽く（shadow）",
+    "2. 紙目抑制（paperTex）",
+    "3. ノイズ軽減（denoise）",
+    "4. 1画素ごと: 線の濃さ → ホワイトバランス → 色温度 → ガンマ（lift）→ 明るさ加算 → コントラスト → 彩度 → モーニング色域別（deliciousでは0で無効）→ デリシャス色域別＋黄色味（HSL）→ 紙を白く → 紙のクリーム色（黄色味）→ 0〜255にクランプ",
+    "5. デリシャス局所コントラスト（クリアリティ、中心ほど強い）",
+    "6. シャープ全体（アンシャープマスク、boxBlur3を2回）",
+    "7. 中央のシャープネス（deliSharp、中心ほど強いアンシャープマスク）",
+    "8. 周辺ぼかし＋周辺減光（距離 d による逐次混合と減光）"
+  ],
+  "comparisonImages": {
+    "original": "01_原画.jpg（750x750、ユーザーが添付した原画 EA08554C…jpg のコピー）",
+    "soft": "02_デリシャス（ソフト）適用結果.png（原画750x750に delicious-filter.js の applyAdjustments をそのまま適用、PNG無劣化）",
+    "strong": "03_デリシャス（強）フォーカス適用結果.png（同上）",
+    "combined": "04_比較_原画_ソフト_フォーカス.jpg（3枚を横並びにした比較図）",
+    "conditions": "切り抜き・回転・サイン・切手風フレームなし。解像度は原画のまま750x750（長辺750pxとして半径類を計算）"
+  }
+}
