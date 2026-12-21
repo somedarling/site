@@ -814,28 +814,31 @@ function fontBuild(snapshot, selected, cancelSignal, onProgress) {
  const needsRaster = needsImage || selected.some(char => snapshot.glyphs[char]?.metrics.weight || snapshot.glyphs[char]?.strokes.some(line=>line.graphite));
  if (location.protocol === 'file:' || !('Worker' in window) ||
      (needsRaster && !('OffscreenCanvas' in window)) || (needsImage && !('createImageBitmap' in window))) {
-  return H.buildFont(snapshot, selected, async index => {
+  return H.buildFont(snapshot, selected, async progress => {
    if (cancelSignal?.aborted) throw new DOMException('Aborted', 'AbortError');
-   if (index % 6 === 0) {
-    onProgress?.(index);
+   if (progress.stage === 'generate' || progress.processed === selected.length || progress.processed % 6 === 0) {
+    onProgress?.(progress);
     await new Promise(resolve => setTimeout(resolve, 0));
    }
   },imageFromStorage);
  }
  return new Promise((resolve, reject) => {
-  const worker = new Worker('font-worker.js?v=21');
+  const worker = new Worker('font-worker.js?v=23');
   const stop = () => { worker.terminate(); cancelSignal?.removeEventListener('abort', abort); };
   const abort = () => { stop(); reject(new DOMException('Aborted', 'AbortError')); };
   if (cancelSignal?.aborted) { abort(); return; }
   cancelSignal?.addEventListener('abort', abort, {once: true});
   worker.onmessage = ({data}) => {
-   if (typeof data.progress === 'number') { onProgress?.(data.progress); return; }
+   if (data.progress) { onProgress?.(data.progress); return; }
    stop();
    if (data.error) reject(new Error(data.error));
    else resolve(data.result);
   };
-  worker.onerror = () => { stop(); reject(new Error('フォント処理を開始できませんでした。')); };
-  worker.postMessage({project: snapshot, selected});
+  worker.onerror = event => { stop(); reject(new Error(event.message || 'フォント処理が中断されました。')); };
+  worker.onmessageerror = () => { stop(); reject(new Error('フォント処理から結果を受け取れませんでした。')); };
+  try {
+   worker.postMessage({project: {name: snapshot.name, glyphs: snapshot.glyphs}, selected});
+  } catch (error) { stop(); reject(error); }
  });
 }
 const output = $('sample-output'), placement = $('placement-glyph');
@@ -936,21 +939,45 @@ function download(bytes, type, filename, release) {
  return dispose;
 }
 const filename = extension => project.name.replace(/[\\/:*?"<>|]/g, '_') + extension;
+const exportStatus = $('export-status'), exportLink = $('export-download');
+let exportUrl;
 $('export').onclick = async () => {
  if (!ready || importing) return;
- finishStroke(); finishMetrics(); updateName();
- const snapshot = projectSnapshot(), file = filename('.ttf');
  $('export').disabled = true;
+ exportLink.hidden = true;
+ exportLink.removeAttribute('href');
+ if (exportUrl) URL.revokeObjectURL(exportUrl);
+ exportUrl = undefined;
+ exportStatus.classList.remove('error');
+ let phase = '書き出し準備', counts = '';
+ exportStatus.textContent = phase + '中…';
  try {
-  previewStatus('TTFを作成中…');
-  const selected = Object.keys(snapshot.glyphs);
-  const result = await fontBuild(snapshot, selected, undefined,
-   count => previewStatus('TTFを作成中… ' + count + ' / ' + selected.length + ' 字'));
-  if (!result) { previewStatus('先に文字を1つ以上描いてください。', true); return; }
-  download(result.buffer, 'font/ttf', file);
-  previewStatus(result.count + '文字のTTFを作成しました。');
+  finishStroke(); finishMetrics(); updateName();
+  const selected = Object.keys(project.glyphs).filter(hasInk);
+  if (!selected.length) throw new Error('先に文字を1つ以上描いてください。');
+  const snapshot = {...project, glyphs: Object.fromEntries(selected.map(char => [char, project.glyphs[char]]))};
+  const file = filename('.ttf');
+  const updateProgress = ({stage, converted, processed}) => {
+   const percent = Math.floor(processed * 100 / selected.length);
+   counts = '変換済み ' + converted + ' / ' + selected.length + ' 字（変換処理 ' + percent + '％）';
+   if (processed > converted) counts += '\n輪郭なし ' + (processed - converted) + ' 字';
+   phase = stage === 'generate' ? 'フォント生成' : '字形変換';
+   exportStatus.textContent = phase + '中… ' + counts;
+  };
+  updateProgress({stage:'convert', converted:0, processed:0});
+  const result = await fontBuild(snapshot, selected, undefined, updateProgress);
+  if (!result) throw new Error('書き出せる輪郭がありません。');
+  phase = '保存準備';
+  exportStatus.textContent = phase + '中… ' + counts;
+  await new Promise(resolve => setTimeout(resolve, 0));
+  exportUrl = URL.createObjectURL(new Blob([result.buffer], {type:'font/ttf'}));
+  exportLink.href = exportUrl;
+  exportLink.download = file;
+  exportLink.hidden = false;
+  exportStatus.textContent = '完了　' + counts;
  } catch (error) {
-  previewStatus(error.message || 'TTFを作成できませんでした。', true);
+  exportStatus.textContent = '失敗（' + phase + '） ' + (error.message || String(error));
+  exportStatus.classList.add('error');
  } finally { $('export').disabled = false; }
 };
 let backingUp = false, splitBackup;

@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>文字工房 — 手書きフォント制作</title>
-<link rel="stylesheet" href="style.css?v=15">
-<script defer src="engine.bundle.js?v=22"></script>
+<link rel="stylesheet" href="style.css?v=16">
+<script defer src="engine.bundle.js?v=23"></script>
 <script defer src="character-sets.js?v=6"></script>
-<script defer src="app.js?v=22"></script>
+<script defer src="app.js?v=23"></script>
 </head>
 <body>
 <noscript><p>この画面では文字工房を実行できません。Safariなどのブラウザで公開ページを開いてください。 <a href="https://somedarling.github.io/site/handwriting-font/">文字工房の公開ページ</a></p></noscript>
@@ -20,6 +20,7 @@
 <section class="project" aria-label="フォントの設定">
  <label for="name">フォント名</label><input id="name" maxlength="64" value="わたしの手書き">
  <button class="primary" id="export">TTFを書き出す</button>
+ <div class="export-feedback"><span id="export-status" role="status"></span> <a id="export-download" hidden>TTFを保存</a></div>
 </section>
 <div class="layout">
  <aside class="card library" aria-labelledby="library-title">

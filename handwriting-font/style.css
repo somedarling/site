@@ -8,10 +8,10 @@ h2{font-size:1.06rem}
 .top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.8rem;padding:.85rem max(1rem,calc((100vw - 1280px)/2));background:#fbfaff;border-bottom:1px solid var(--line)}
 .identity,.project-actions,.project,.tools,.heading,.paging,.add-row,.tool-group,.preview-tools{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
 .identity{gap:.7rem}.identity p,.help,.privacy,#page,#progress,#status,#preview-status{font-size:.88rem;color:var(--muted)}
-#status.error,#preview-status.error{color:#962f48}
+#status.error,#preview-status.error,#export-status.error{color:#962f48}
 .brand{display:grid;place-items:center;border-radius:13px;background:var(--accent);color:white;font-family:serif;font-size:1.7rem;width:45px;height:45px}
 main{width:min(100%,1280px);margin:auto;padding:1rem}
-.project{margin-bottom:1rem}.project input{width:min(100%,24rem);flex:1}.project label{font-weight:650}.project .primary{margin-left:auto}
+.project{margin-bottom:1rem}.export-feedback{flex-basis:100%;font-size:.875rem;white-space:pre-line}.export-feedback a{margin-left:.35rem}.project input{width:min(100%,24rem);flex:1}.project label{font-weight:650}.project .primary{margin-left:auto}
 .layout{display:grid;grid-template-columns:minmax(255px,300px) minmax(0,1fr);gap:1rem;align-items:start}
 .workspace{display:grid;gap:1rem;min-width:0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:17px;padding:1rem;box-shadow:0 3px 12px #32254d09;min-width:0}
