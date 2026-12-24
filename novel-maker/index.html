@@ -87,9 +87,11 @@ summary{cursor:pointer;padding:.25rem 0;font-weight:700;color:var(--accent)}
 details ul{margin:.25rem 0 .5rem;padding-left:1.25rem}
 details li{margin:.25rem 0}
 .swatches{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
-.swatch{width:2.25rem;height:2.25rem;min-height:2.25rem;border-radius:999px;border:2px solid var(--border);padding:0}
-.swatch[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
-.color-pick{display:flex;align-items:center;gap:.5rem;font-size:.875rem}
+.swatch-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(4.5rem,1fr));gap:.25rem}
+.swatch{height:2.5rem;min-height:2.5rem;border-radius:.375rem;border:1px solid var(--border);
+  padding:.25rem .5rem;text-align:left;font-size:.8125rem;line-height:1.2;overflow:hidden;white-space:nowrap}
+.swatch[aria-pressed="true"]{border-color:#2f7bff;box-shadow:inset 0 -4px 0 #2f7bff}
+.color-pick{display:flex;align-items:center;gap:.5rem;font-size:.875rem;margin-top:.5rem}
 .color-pick input[type="color"]{width:3rem;height:2.25rem;cursor:pointer;border:1px solid var(--border);
   border-radius:.5rem;background:transparent;padding:.125rem}
 .slider-row{display:flex;align-items:center;gap:.75rem;font-size:.875rem;margin-top:.5rem}
@@ -166,7 +168,7 @@ canvas{display:block;width:100%;height:auto}
     </section>
 
     <section class="card" aria-label="色と背景">
-      <h2>背景と文字の色</h2>
+      <h2>紙と文字の色</h2>
       <div id="bg-color-row"></div>
       <div id="text-color-row"></div>
       <div style="margin-top:1rem">
@@ -240,7 +242,7 @@ canvas{display:block;width:100%;height:auto}
         <button type="button" class="save-one" id="save-one">このページを保存</button>
         <button type="button" class="save-all" id="save-all">全1ページを保存</button>
       </div>
-      <p class="center-hint">iPhoneでは共有シートから「画像を保存」で写真に入るヤンス。</p>
+      <p class="center-hint">保存画像はPNGで、縦横サイズ（1080×1920）と文字のアンチエイリアスはそのままに、色数をパレットに減らし、メタデータを付けず、圧縮を最適化して1枚250KB以下を目指すヤンス。iPhoneでは共有シートから「画像を保存」で写真に入るヤンス。</p>
       <p class="notice" id="notice" role="status" hidden></p>
       <p class="empty-note" id="empty-note">本文を貼ると、ここに新書風の2段組ページがすぐ出るヤンス。色や書体は下の設定で変えられるヤンス。</p>
     </div>
@@ -447,37 +449,56 @@ function shadeToHex(hex, factor) {
 
 var HALFWIDTH = /[!-~]/;
 
-/* 字形配置表（決定的方式。インク範囲はBIZ UD明朝実測・em）。
-   句読点は行の右側、括弧は台詞に寄せすぎずマス中央付近に息の余地を残す。 */
+/* 字形配置表（決定的方式）。
+   canvas描画ではフォントのOpenType縦書き字形（vert）を直接適用できないため、
+   横書き字形を回転・移動して縦書き字形の配置を再現する。
+   boxはBIZ UD明朝の横書き字形のインク範囲（em: 左,右,下,上）、
+   targetは仮想ボディ中心から見たインク中心の目標位置（em: 右が+,下が+）。
+   targetはBIZ UD明朝・クレー One・Zen丸ゴ・いろはマルのvert字形実測を
+   もとに、本家「小説メーカー」と同じ値にそろえてある。
+   他書体でも横書き字形のインク中心の差がそのまま効くため、
+   各書体のvert配置にほぼ一致する（実測で確認済み）。大きさは変えない。
+   句読点は字枠の右上（インク右端が漢字の右端にそろう位置）。
+   括弧は内側（開きは下寄り・閉じは上寄り）へ寄せて内側の空白を
+   空けすぎないが、vert字形そのままの位置（±0.24〜0.30em）までは
+   寄せず、隣の字との間に少し余裕を残す（±0.19em）。
+   「『」』はvert字形どおり僅かに右／左へも寄せる。
+   波ダッシュだけは回転ではなく鏡像変換：vert字形は横書き字形を
+   90度回転した形の鏡像で、波の上半分は左へ膨らむ
+   （回転だけだと右へ膨らんでしまう。BIZ・クレー・Zen丸ゴ・
+   いろはマル・Noto CJKで実測済み）。
+   中黒・！？・長音・波線・リーダーは字枠中央
+   （：はvert字形どおり点を横並びに、；はvert字形が無い書体が多いため
+   横書き字形のまま中央に置く）。 */
 var PLACEMENT = new Map();
-function place(chars, box, target, rotate) {
+function place(chars, box, target, rotate, mirror) {
   Array.from(chars).forEach(function (ch) {
-    PLACEMENT.set(ch, { box: box, target: target, rotate: !!rotate });
+    PLACEMENT.set(ch, { box: box, target: target, rotate: !!rotate, mirror: !!mirror });
   });
 }
-place("、", [0.063,0.282,-0.075,0.166], [0.34,-0.2]);
-place("。", [0.06,0.32,-0.085,0.175], [0.32,-0.2]);
-place("，", [0.071,0.227,-0.119,0.171], [0.37,-0.2]);
-place("．", [0.071,0.227,-0.04,0.116], [0.37,-0.2]);
+place("、", [0.063,0.282,-0.075,0.166], [0.34,-0.3]);
+place("。", [0.06,0.32,-0.085,0.175], [0.32,-0.29]);
+place("，", [0.071,0.227,-0.119,0.171], [0.37,-0.3]);
+place("．", [0.071,0.227,-0.04,0.116], [0.37,-0.34]);
 place("・", [0.42,0.58,0.3,0.46], [0,0]);
 place("：", [0.428,0.572,0.108,0.652], [0,0], true);
 place("；", [0.428,0.572,-0.043,0.652], [0,0]);
 place("！", [0.428,0.572,-0.049,0.816], [0,0]);
 place("？", [0.23,0.765,-0.049,0.816], [0,0]);
-place("「", [0.66,0.93,0.1,0.855], [0,0.1], true);
-place("」", [0.07,0.34,-0.095,0.66], [0,-0.1], true);
-place("『", [0.553,0.93,0.09,0.855], [0,0.1], true);
-place("』", [0.07,0.447,-0.095,0.67], [0,-0.1], true);
-place("（〔", [0.66,0.93,-0.095,0.855], [0,0.1], true);
-place("）〕", [0.07,0.341,-0.095,0.855], [0,-0.1], true);
-place("【", [0.676,0.93,-0.095,0.855], [0,0.1], true);
-place("】", [0.07,0.324,-0.095,0.855], [0,-0.1], true);
-place("〈", [0.585,0.93,-0.095,0.855], [0,0.1], true);
-place("〉", [0.07,0.415,-0.095,0.855], [0,-0.1], true);
-place("《", [0.546,0.93,-0.095,0.855], [0,0.1], true);
-place("》", [0.07,0.454,-0.095,0.855], [0,-0.1], true);
+place("「", [0.66,0.93,0.1,0.855], [0.06,0.19], true);
+place("」", [0.07,0.34,-0.095,0.66], [-0.06,-0.19], true);
+place("『", [0.553,0.93,0.09,0.855], [0.06,0.19], true);
+place("』", [0.07,0.447,-0.095,0.67], [-0.06,-0.19], true);
+place("（〔", [0.66,0.93,-0.095,0.855], [0,0.19], true);
+place("）〕", [0.07,0.341,-0.095,0.855], [0,-0.19], true);
+place("【", [0.676,0.93,-0.095,0.855], [0,0.19], true);
+place("】", [0.07,0.324,-0.095,0.855], [0,-0.19], true);
+place("〈", [0.585,0.93,-0.095,0.855], [0,0.19], true);
+place("〉", [0.07,0.415,-0.095,0.855], [0,-0.19], true);
+place("《", [0.546,0.93,-0.095,0.855], [0,0.19], true);
+place("》", [0.07,0.454,-0.095,0.855], [0,-0.19], true);
 place("ー", [0.079,0.923,0.345,0.472], [0,0], true);
-place("～〜", [0.11,0.89,0.276,0.484], [0,0], true);
+place("～〜", [0.11,0.89,0.276,0.484], [0,0], false, true);
 place("…", [0.099,0.901,0.311,0.449], [0,0], true);
 place("‥", [0.178,0.822,0.308,0.452], [0,0], true);
 place("＝", [0.08,0.92,0.3,0.46], [0,0], true);
@@ -486,10 +507,22 @@ place("＝", [0.08,0.92,0.3,0.46], [0,0], true);
 var DASH_CHARS = new Set(Array.from("─━―—–‐−－⎯"));
 var DASH_THICKNESS = 0.065, HEAVY_DASH_THICKNESS = 0.11;
 
-/* 小書きかな（っゃゅょ等）は右へ +0.18em 寄せる */
+/* 小書きかなは仮想ボディの右上寄りに置く。
+   canvasではvert字形を直接適用できないため、各書体のvert字形と
+   横書き字形の位置の差（実測中央値、em: 右,上）だけ座標を補正する。
+   瀬戸フォントはvert字形を持たず、ヒラギノ丸ゴは端末書体のため、
+   他書体が集まる標準的な0.12em前後ずつ右上へ寄せる（本家と同じ値）。
+   字形の大きさはフォント本来のまま（二重に縮小しない）。 */
 var SMALL_KANA = new Set(Array.from(
   "ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶㇰ㇭㇮㇯ㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ"));
-var SMALL_KANA_SHIFT = 0.18;
+var SMALL_KANA_SHIFT = {
+  "biz": [0.12, 0.12],
+  "klee": [0.13, 0.11],
+  "hiragino-maru": [0.125, 0.125],
+  "irohamaru": [0.1, 0.1],
+  "setofont": [0.12, 0.12]
+};
+var SMALL_KANA_SHIFT_DEFAULT = [0.125, 0.125];
 
 /* 記号・絵文字はマスの真ん中。絵文字はカラーのまま。 */
 function isSymbolOrEmoji(ch) {
@@ -505,19 +538,45 @@ function isSymbolOrEmoji(ch) {
 
 var BASELINE_OFFSET = 0.38;
 
-function drawChar(ctx, ch, cx, cy, fontSize, fontFamily, keepHalfwidth) {
+function drawChar(ctx, ch, cx, cy, fontSize, fontFamily, keepHalfwidth, fontId) {
   if (ch === "　" || ch === " ") return;
   ctx.save();
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
-  /* 縦中横: ！？の組を0.8em・字送り0.44emで1マスに横並び */
+  /* 縦中横: ！？の組を0.8em・中心間隔0.44emで1マスに横並び。
+     ！と？でインク幅が違うため、組全体のインク範囲の中心が
+     字枠中心に来るよう実測して寄せる（！？でも？！でも中心がずれない）。 */
   if (/^[！？][！？]$/.test(ch)) {
     var size = fontSize * 0.8;
     ctx.font = size + "px " + fontFamily;
-    ctx.textAlign = "center";
-    Array.from(ch).forEach(function (glyph, i) {
-      ctx.fillText(glyph, cx + (i - 0.5) * fontSize * 0.44, cy + BASELINE_OFFSET * size);
+    var glyphs = Array.from(ch);
+    var metrics = glyphs.map(function (glyph) { return ctx.measureText(glyph); });
+    var measurable = metrics.every(function (m) {
+      var w = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
+      var h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+      return Number.isFinite(w) && Number.isFinite(h) &&
+        w > 0 && w < fontSize && h > size * 0.1 && h < size * 1.8;
     });
+    if (measurable) {
+      var centers = [cx - fontSize * 0.22, cx + fontSize * 0.22];
+      var widths = metrics.map(function (m) {
+        return m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
+      });
+      var left = Math.min(centers[0] - widths[0] / 2, centers[1] - widths[1] / 2);
+      var right = Math.max(centers[0] + widths[0] / 2, centers[1] + widths[1] / 2);
+      var pairShift = cx - (left + right) / 2;
+      glyphs.forEach(function (glyph, i) {
+        var m = metrics[i];
+        var inkCenterX = (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2;
+        ctx.fillText(glyph, centers[i] + pairShift - inkCenterX,
+          cy + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+      });
+    } else {
+      ctx.textAlign = "center";
+      glyphs.forEach(function (glyph, i) {
+        ctx.fillText(glyph, cx + (i - 0.5) * fontSize * 0.44, cy + BASELINE_OFFSET * size);
+      });
+    }
     ctx.restore(); return;
   }
   if (DASH_CHARS.has(ch)) {
@@ -530,23 +589,33 @@ function drawChar(ctx, ch, cx, cy, fontSize, fontFamily, keepHalfwidth) {
     var inkCx = ((p.box[0] + p.box[1]) / 2) * fontSize;
     var inkCy = (-(p.box[2] + p.box[3]) / 2) * fontSize;
     ctx.translate(cx, cy);
-    if (p.rotate) ctx.rotate(Math.PI / 2);
-    var tx = (p.rotate ? p.target[1] : p.target[0]) * fontSize;
-    var ty = (p.rotate ? -p.target[0] : p.target[1]) * fontSize;
+    /* 回転では局所座標(u,v)が字枠の(-v,u)に、鏡像（波ダッシュ）では
+       (v,u)に移るので、インク中心の目標位置もそれに合わせて写す。 */
+    if (p.mirror) ctx.transform(0, 1, 1, 0, 0, 0);
+    else if (p.rotate) ctx.rotate(Math.PI / 2);
+    var tx = ((p.rotate || p.mirror) ? p.target[1] : p.target[0]) * fontSize;
+    var ty = (p.mirror ? p.target[0] : p.rotate ? -p.target[0] : p.target[1]) * fontSize;
     ctx.fillText(ch, tx - inkCx, ty - inkCy);
     ctx.restore(); return;
   }
   if (isSymbolOrEmoji(ch)) {
     ctx.font = fontSize + "px " + fontFamily +
       ',"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji"';
-    ctx.textAlign = "center";
     var m = ctx.measureText(ch);
     var asc = m.actualBoundingBoxAscent, desc = m.actualBoundingBoxDescent;
+    var inkW = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
     if (Number.isFinite(asc) && Number.isFinite(desc) && asc > 0 &&
-        asc + desc > fontSize * 0.1 && asc + desc < fontSize * 1.8) {
+        asc + desc > fontSize * 0.1 && asc + desc < fontSize * 1.8 &&
+        Number.isFinite(inkW) && inkW > 0 && inkW < fontSize * 1.8) {
+      /* 字送りの中心ではなくインク範囲の中心を字枠中心に合わせる
+         （♡のように字送りが半角の記号や、♪のように左右非対称な記号でも
+         中心がずれない）。♡♥☆★は上側に重心があるため僅かに上げる。 */
+      var inkCenterX = (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2;
+      var lift = /[♡♥☆★]/.test(ch) ? fontSize * 0.015 : 0;
       ctx.textBaseline = "alphabetic";
-      ctx.fillText(ch, cx, cy + (asc - desc) / 2);
+      ctx.fillText(ch, cx - inkCenterX, cy + (asc - desc) / 2 - lift);
     } else {
+      ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(ch, cx, cy);
     }
@@ -560,8 +629,11 @@ function drawChar(ctx, ch, cx, cy, fontSize, fontFamily, keepHalfwidth) {
     ctx.fillText(ch, 0, 0);
     ctx.restore(); return;
   }
-  var shiftX = SMALL_KANA.has(ch) ? SMALL_KANA_SHIFT * fontSize : 0;
-  ctx.fillText(ch, cx - fontSize / 2 + shiftX, cy + BASELINE_OFFSET * fontSize);
+  var kanaShift = SMALL_KANA.has(ch)
+    ? (SMALL_KANA_SHIFT[fontId] || SMALL_KANA_SHIFT_DEFAULT) : null;
+  var shiftX = kanaShift ? kanaShift[0] * fontSize : 0;
+  var shiftY = kanaShift ? -kanaShift[1] * fontSize : 0;
+  ctx.fillText(ch, cx - fontSize / 2 + shiftX, cy + BASELINE_OFFSET * fontSize + shiftY);
   ctx.restore();
 }
 
@@ -633,7 +705,7 @@ function renderPage(canvas, opts) {
     var step = line.length > preset.charsPerLine ? columnHeight / line.length : fontSize;
     line.forEach(function (ch, charIndex) {
       var cy = top + step * (charIndex + 0.5);
-      drawChar(ctx, ch, x, cy, fontSize, font.family, settings.keepHalfwidth);
+      drawChar(ctx, ch, x, cy, fontSize, font.family, settings.keepHalfwidth, font.id);
     });
   });
 
@@ -724,16 +796,37 @@ var busy = false;
 var loadedFontIds = new Set();
 var layout = null;
 
+/* 紙・文字の色候補: 今までのパステル等に、日本の伝統色（和色）を加えたもの。
+   同じ名前の色は紙・文字で同じ色値にそろえてある。 */
 var BG_SWATCHES = [
   { label: "ピンク", value: "#ffd9e9" }, { label: "ミント", value: "#d7f0e4" },
   { label: "クリーム", value: "#fdf3dd" }, { label: "ラベンダー", value: "#e3ddf7" },
-  { label: "そら", value: "#d9ecfa" }, { label: "白", value: "#ffffff" },
-  { label: "墨", value: "#2b2b30" }
+  { label: "そら", value: "#d9ecfa" },
+  { label: "白", value: "#ffffff" }, { label: "白花", value: "#e8ecef" },
+  { label: "白練", value: "#faf4e6" },
+  { label: "藍白", value: "#ebf6f7" }, { label: "桜", value: "#fdeff2" },
+  { label: "白緑", value: "#d6e9ca" },
+  { label: "白銅", value: "#c5d0d6" }, { label: "鳥の子", value: "#dac9a6" },
+  { label: "菜の花", value: "#f7d94c" }, { label: "萱草", value: "#f39c4a" },
+  { label: "灰桜", value: "#d7c4bb" },
+  { label: "銀朱", value: "#c73e3a" }, { label: "蘇芳", value: "#8e354a" },
+  { label: "苔", value: "#7a7d2e" }, { label: "縹", value: "#006284" },
+  { label: "勿忘草", value: "#89c3eb" }, { label: "花紺青", value: "#14304d" },
+  { label: "黒", value: "#000000" }
 ];
 var TEXT_SWATCHES = [
-  { label: "深緑灰", value: "#3d4a42" }, { label: "黒", value: "#222222" },
-  { label: "茶", value: "#5a3a2e" }, { label: "紺", value: "#2c3a5e" },
-  { label: "マルーン", value: "#6e2b3a" }, { label: "白", value: "#ffffff" }
+  { label: "深緑灰", value: "#3d4a42" }, { label: "茶", value: "#5a3a2e" },
+  { label: "マルーン", value: "#6e2b3a" },
+  { label: "黒", value: "#000000" }, { label: "白", value: "#ffffff" },
+  { label: "白花", value: "#e8ecef" }, { label: "白鼠", value: "#b9b0a9" },
+  { label: "灰桜", value: "#d7c4bb" },
+  { label: "真朱", value: "#ab3b3a" },
+  { label: "銀朱", value: "#c73e3a" }, { label: "韓花紅", value: "#d61c4e" },
+  { label: "苔", value: "#7a7d2e" }, { label: "常磐", value: "#007b43" },
+  { label: "千歳緑", value: "#36563c" },
+  { label: "熨斗目花", value: "#426579" }, { label: "花紺青", value: "#14304d" },
+  { label: "紺青", value: "#003f8c" },
+  { label: "桔梗", value: "#6a4c9c" }, { label: "深紫", value: "#493759" }
 ];
 
 function $(id) { return document.getElementById(id); }
@@ -816,11 +909,17 @@ function buildColorRow(containerId, label, key, swatches) {
   lab.className = "label"; lab.textContent = label;
   wrap.appendChild(lab);
   var row = document.createElement("div");
-  row.className = "swatches";
+  row.className = "swatch-grid";
   swatches.forEach(function (s) {
     var b = document.createElement("button");
     b.type = "button"; b.className = "swatch";
     b.style.backgroundColor = s.value;
+    /* 色名が読めるよう、明るい色には濃い字、濃い色には白い字 */
+    var c = hexToRgb(s.value);
+    var luminance = (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) / 255;
+    b.style.color = luminance > 0.55 ? "#333333" : "#ffffff";
+    b.textContent = s.label;
+    b.title = s.label + " " + s.value;
     b.setAttribute("aria-label", label + "を" + s.label + "にする");
     b.dataset.value = s.value;
     b.addEventListener("click", function () {
@@ -828,8 +927,11 @@ function buildColorRow(containerId, label, key, swatches) {
     });
     row.appendChild(b);
   });
+  wrap.appendChild(row);
   var pick = document.createElement("label");
   pick.className = "color-pick";
+  var pickLabel = document.createElement("span");
+  pickLabel.textContent = label + "をカラーピッカーで指定";
   var input = document.createElement("input");
   input.type = "color"; input.id = key + "-input";
   input.setAttribute("aria-label", label + "を自由に選ぶ");
@@ -838,9 +940,8 @@ function buildColorRow(containerId, label, key, swatches) {
   });
   var val = document.createElement("span");
   val.id = key + "-value";
-  pick.appendChild(input); pick.appendChild(val);
-  row.appendChild(pick);
-  wrap.appendChild(row);
+  pick.appendChild(pickLabel); pick.appendChild(input); pick.appendChild(val);
+  wrap.appendChild(pick);
 }
 function syncColorRows() {
   [["bgColor", "bg-color-row"], ["textColor", "text-color-row"]].forEach(function (pair) {
@@ -961,7 +1062,332 @@ function setBgImageFromDataUrl(dataUrl, name) {
   img.src = dataUrl;
 }
 
-/* ===== ページ画像の保存（共有シート／ダウンロード） ===== */
+/* ===== ページ画像の保存（共有シート／ダウンロード） =====
+   軽量化の優先順位:
+   1. 画像の縦横サイズ（1080x1920）は維持する（縮小しない）
+   2. 文字のアンチエイリアスは維持する（描画そのまま。閾値化や減色で
+      縁を潰さず、パレットにも中間色を残す）
+   3. 不要な色情報やメタデータを削減する（不透明なのでアルファを落とし、
+      付随チャンクは付けない。色は最大256色のパレットに減らす）
+   4. PNGの圧縮を最適化する（行ごとのフィルタ選択と、フィルタなしの
+      候補を両方DEFLATEして小さい方を採用する）
+   それでも1枚250KBを超える場合（背景写真など）は、寸法も画質の
+   滑らかさも落とさず、パレットの色数だけを段階的に減らして収める。 */
+/* PNG-OPTIMIZER-START */
+var MAX_PAGE_IMAGE_BYTES = 245000;
+
+var CRC_TABLE = null;
+function crc32(bytes) {
+  if (!CRC_TABLE) {
+    CRC_TABLE = new Int32Array(256);
+    for (var n = 0; n < 256; n++) {
+      var c = n;
+      for (var k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      CRC_TABLE[n] = c;
+    }
+  }
+  var crc = -1;
+  for (var i = 0; i < bytes.length; i++) {
+    crc = (crc >>> 8) ^ CRC_TABLE[(crc ^ bytes[i]) & 0xff];
+  }
+  return (crc ^ -1) >>> 0;
+}
+function pngChunk(type, data) {
+  var out = new Uint8Array(12 + data.length);
+  var view = new DataView(out.buffer);
+  view.setUint32(0, data.length);
+  for (var i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+  out.set(data, 8);
+  view.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+  return out;
+}
+/* PNGのIDAT用（zlib形式）。使えない環境ではnullを返し、通常のPNG保存に落とす */
+function deflateZlib(bytes) {
+  if (typeof CompressionStream === "undefined") return Promise.resolve(null);
+  try {
+    var stream = new Blob([bytes]).stream()
+      .pipeThrough(new CompressionStream("deflate"));
+    return new Response(stream).arrayBuffer().then(function (buf) {
+      return new Uint8Array(buf);
+    }).catch(function () { return null; });
+  } catch (e) {
+    return Promise.resolve(null);
+  }
+}
+function paethPredictor(a, b, c) {
+  var p = a + b - c;
+  var pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+  return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+}
+/* パレット画像（1バイト/画素）の行フィルタ。
+   mode "adaptive": 行ごとに5種を試し、符号付きバイトの絶対値和が
+   最小のものを選ぶ（libpng系のヒューリスティック）。
+   mode "none": フィルタなし（パレット画像ではこちらが勝つこともある）。 */
+function filterIndices(indices, width, height, mode) {
+  var out = new Uint8Array((width + 1) * height);
+  for (var y = 0; y < height; y++) {
+    var rowOff = y * width;
+    var outOff = y * (width + 1);
+    if (mode === "none") {
+      out[outOff] = 0;
+      out.set(indices.subarray(rowOff, rowOff + width), outOff + 1);
+      continue;
+    }
+    var s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0;
+    for (var x = 0; x < width; x++) {
+      var v = indices[rowOff + x];
+      var left = x > 0 ? indices[rowOff + x - 1] : 0;
+      var up = y > 0 ? indices[rowOff - width + x] : 0;
+      var upLeft = x > 0 && y > 0 ? indices[rowOff - width + x - 1] : 0;
+      var f1 = (v - left) & 0xff;
+      var f2 = (v - up) & 0xff;
+      var f3 = (v - ((left + up) >> 1)) & 0xff;
+      var pp = left + up - upLeft;
+      var pa = Math.abs(pp - left), pb = Math.abs(pp - up), pc = Math.abs(pp - upLeft);
+      var pred = pa <= pb && pa <= pc ? left : pb <= pc ? up : upLeft;
+      var f4 = (v - pred) & 0xff;
+      s0 += v < 128 ? v : 256 - v;
+      s1 += f1 < 128 ? f1 : 256 - f1;
+      s2 += f2 < 128 ? f2 : 256 - f2;
+      s3 += f3 < 128 ? f3 : 256 - f3;
+      s4 += f4 < 128 ? f4 : 256 - f4;
+    }
+    var scores = [s0, s1, s2, s3, s4];
+    var best = 0;
+    for (var g = 1; g < 5; g++) if (scores[g] < scores[best]) best = g;
+    out[outOff] = best;
+    for (var x2 = 0; x2 < width; x2++) {
+      var v2 = indices[rowOff + x2];
+      var left2 = x2 > 0 ? indices[rowOff + x2 - 1] : 0;
+      var up2 = y > 0 ? indices[rowOff - width + x2] : 0;
+      var upLeft2 = x2 > 0 && y > 0 ? indices[rowOff - width + x2 - 1] : 0;
+      var fv;
+      if (best === 0) fv = v2;
+      else if (best === 1) fv = (v2 - left2) & 0xff;
+      else if (best === 2) fv = (v2 - up2) & 0xff;
+      else if (best === 3) fv = (v2 - ((left2 + up2) >> 1)) & 0xff;
+      else fv = (v2 - paethPredictor(left2, up2, upLeft2)) & 0xff;
+      out[outOff + 1 + x2] = fv;
+    }
+  }
+  return out;
+}
+/* 色のヒストグラム。5bit/チャンネルに束ねて数え、実色の平均も持つ。
+   実色が256色以下なら exactColors に全色が入る（無劣化パレット化できる）。 */
+function buildColorHistogram(data) {
+  var counts = new Uint32Array(32768);
+  var sumR = new Float64Array(32768);
+  var sumG = new Float64Array(32768);
+  var sumB = new Float64Array(32768);
+  var exact = new Set();
+  var exactOverflow = false;
+  for (var p = 0; p < data.length; p += 4) {
+    var r = data[p], g = data[p + 1], b = data[p + 2];
+    var key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+    counts[key]++;
+    sumR[key] += r; sumG[key] += g; sumB[key] += b;
+    if (!exactOverflow) {
+      var rgb = (r << 16) | (g << 8) | b;
+      if (!exact.has(rgb)) {
+        if (exact.size >= 256) { exactOverflow = true; exact.clear(); }
+        else exact.add(rgb);
+      }
+    }
+  }
+  var bins = [];
+  for (var k = 0; k < 32768; k++) {
+    if (!counts[k]) continue;
+    bins.push({
+      key: k, count: counts[k],
+      r: sumR[k] / counts[k], g: sumG[k] / counts[k], b: sumB[k] / counts[k]
+    });
+  }
+  var exactColors = null;
+  if (!exactOverflow) {
+    exactColors = Array.from(exact).map(function (rgb) {
+      return [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255];
+    });
+  }
+  return { bins: bins, exactColors: exactColors };
+}
+function makeColorBox(bins) {
+  var box = { bins: bins, count: 0,
+    rMin: 255, rMax: 0, gMin: 255, gMax: 0, bMin: 255, bMax: 0 };
+  bins.forEach(function (bin) {
+    box.count += bin.count;
+    if (bin.r < box.rMin) box.rMin = bin.r;
+    if (bin.r > box.rMax) box.rMax = bin.r;
+    if (bin.g < box.gMin) box.gMin = bin.g;
+    if (bin.g > box.gMax) box.gMax = bin.g;
+    if (bin.b < box.bMin) box.bMin = bin.b;
+    if (bin.b > box.bMax) box.bMax = bin.b;
+  });
+  return box;
+}
+/* 中央値分割（median cut）で色空間を分け、出現数で重み付けした平均を
+   パレット色にする。文字の縁の中間色も色空間の広がりとして拾われる。 */
+function medianCutPalette(bins, maxColors) {
+  if (bins.length <= maxColors) {
+    return bins.map(function (bin) { return [bin.r, bin.g, bin.b]; });
+  }
+  var boxes = [makeColorBox(bins.slice())];
+  while (boxes.length < maxColors) {
+    var best = -1, bestScore = 0;
+    boxes.forEach(function (box, i) {
+      var range = Math.max(box.rMax - box.rMin,
+        box.gMax - box.gMin, box.bMax - box.bMin);
+      var score = box.count * range;
+      if (score > bestScore) { bestScore = score; best = i; }
+    });
+    if (best < 0) break;
+    var box = boxes.splice(best, 1)[0];
+    var ranges = [box.rMax - box.rMin, box.gMax - box.gMin, box.bMax - box.bMin];
+    var channel = ranges.indexOf(Math.max(ranges[0], ranges[1], ranges[2]));
+    var key = ["r", "g", "b"][channel];
+    box.bins.sort(function (a, b) { return a[key] - b[key]; });
+    var half = box.count / 2, acc = 0, split = box.bins.length - 1;
+    for (var i = 0; i < box.bins.length - 1; i++) {
+      acc += box.bins[i].count;
+      if (acc >= half) { split = i + 1; break; }
+    }
+    boxes.push(makeColorBox(box.bins.slice(0, split)));
+    boxes.push(makeColorBox(box.bins.slice(split)));
+  }
+  return boxes.map(function (box) {
+    var r = 0, g = 0, b = 0;
+    box.bins.forEach(function (bin) {
+      r += bin.r * bin.count; g += bin.g * bin.count; b += bin.b * bin.count;
+    });
+    return [r / box.count, g / box.count, b / box.count];
+  });
+}
+function nearestPaletteIndex(palette, r, g, b) {
+  var best = 0, bestDist = Infinity;
+  for (var i = 0; i < palette.length; i++) {
+    var dr = r - palette[i][0], dg = g - palette[i][1], db = b - palette[i][2];
+    var d = 0.299 * dr * dr + 0.587 * dg * dg + 0.114 * db * db;
+    if (d < bestDist) { bestDist = d; best = i; }
+  }
+  return best;
+}
+/* k-meansでパレットを寄せ直し、色の誤差を小さくする（最大4回） */
+function refinePalette(bins, palette) {
+  var assignment = new Int16Array(bins.length).fill(-1);
+  for (var iter = 0; iter < 4; iter++) {
+    var sums = palette.map(function () { return [0, 0, 0, 0]; });
+    var changed = 0;
+    bins.forEach(function (bin, i) {
+      var idx = nearestPaletteIndex(palette, bin.r, bin.g, bin.b);
+      if (assignment[i] !== idx) { assignment[i] = idx; changed++; }
+      var s = sums[idx];
+      s[0] += bin.r * bin.count; s[1] += bin.g * bin.count;
+      s[2] += bin.b * bin.count; s[3] += bin.count;
+    });
+    palette = palette.map(function (color, i) {
+      var s = sums[i];
+      return s[3] > 0 ? [s[0] / s[3], s[1] / s[3], s[2] / s[3]] : color;
+    });
+    if (changed === 0) break;
+  }
+  return palette;
+}
+function finalizePalette(palette) {
+  var rounded = palette.map(function (color) {
+    return color.map(function (v) {
+      return Math.max(0, Math.min(255, Math.round(v)));
+    });
+  });
+  /* 輝度順に並べると、近い色の番号も近くなり行フィルタが効きやすい */
+  rounded.sort(function (a, b) {
+    return (0.299 * a[0] + 0.587 * a[1] + 0.114 * a[2]) -
+      (0.299 * b[0] + 0.587 * b[1] + 0.114 * b[2]);
+  });
+  return rounded;
+}
+function indicesForPalette(data, width, height, hist, palette) {
+  var indices = new Uint8Array(width * height);
+  if (hist.exactColors && palette.length === hist.exactColors.length) {
+    var exactMap = new Map();
+    palette.forEach(function (color, i) {
+      exactMap.set((color[0] << 16) | (color[1] << 8) | color[2], i);
+    });
+    for (var i = 0, p = 0; i < indices.length; i++, p += 4) {
+      indices[i] = exactMap.get((data[p] << 16) | (data[p + 1] << 8) | data[p + 2]) || 0;
+    }
+    return indices;
+  }
+  var binToIndex = new Int16Array(32768).fill(-1);
+  hist.bins.forEach(function (bin) {
+    binToIndex[bin.key] = nearestPaletteIndex(palette, bin.r, bin.g, bin.b);
+  });
+  for (var j = 0, q = 0; j < indices.length; j++, q += 4) {
+    var key = ((data[q] >> 3) << 10) | ((data[q + 1] >> 3) << 5) | (data[q + 2] >> 3);
+    indices[j] = binToIndex[key];
+  }
+  return indices;
+}
+/* IHDR / PLTE / IDAT / IEND だけのPNGにする（メタデータ・色情報チャンクなし） */
+function encodePalettePng(indices, width, height, palette) {
+  var ihdr = new Uint8Array(13);
+  var ihdrView = new DataView(ihdr.buffer);
+  ihdrView.setUint32(0, width);
+  ihdrView.setUint32(4, height);
+  ihdr[8] = 8; /* ビット深度 */
+  ihdr[9] = 3; /* カラータイプ: パレット */
+  var plte = new Uint8Array(palette.length * 3);
+  palette.forEach(function (color, i) {
+    plte[i * 3] = color[0]; plte[i * 3 + 1] = color[1]; plte[i * 3 + 2] = color[2];
+  });
+  var modes = ["adaptive", "none"];
+  return Promise.all(modes.map(function (mode) {
+    return deflateZlib(filterIndices(indices, width, height, mode));
+  })).then(function (idats) {
+    if (idats.some(function (d) { return !d; })) return null;
+    var idat = idats[0].length <= idats[1].length ? idats[0] : idats[1];
+    var chunks = [
+      new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+      pngChunk("IHDR", ihdr),
+      pngChunk("PLTE", plte),
+      pngChunk("IDAT", idat),
+      pngChunk("IEND", new Uint8Array(0))
+    ];
+    var total = chunks.reduce(function (sum, c) { return sum + c.length; }, 0);
+    var out = new Uint8Array(total);
+    var off = 0;
+    chunks.forEach(function (c) { out.set(c, off); off += c.length; });
+    return out;
+  });
+}
+function canvasToOptimizedPng(canvas) {
+  var ctx = canvas.getContext("2d");
+  var imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  var hist = buildColorHistogram(imageData.data);
+  var paletteSizes = hist.exactColors
+    ? [hist.exactColors.length]
+    : [256, 192, 128, 96, 64, 48, 32];
+  function attempt(i, lastBytes) {
+    if (i >= paletteSizes.length) return Promise.resolve(lastBytes);
+    var palette = hist.exactColors
+      ? finalizePalette(hist.exactColors)
+      : finalizePalette(refinePalette(hist.bins,
+          medianCutPalette(hist.bins, paletteSizes[i])));
+    var indices = indicesForPalette(
+      imageData.data, canvas.width, canvas.height, hist, palette);
+    return encodePalettePng(indices, canvas.width, canvas.height, palette)
+      .then(function (bytes) {
+        if (!bytes) return null; /* 圧縮が使えない環境 */
+        if (bytes.length <= MAX_PAGE_IMAGE_BYTES) return bytes;
+        return attempt(i + 1, bytes);
+      });
+  }
+  return attempt(0, null).then(function (bytes) {
+    if (bytes) return new Blob([bytes], { type: "image/png" });
+    return new Promise(function (resolve) {
+      canvas.toBlob(resolve, "image/png");
+    });
+  });
+}
+/* PNG-OPTIMIZER-END */
 function renderToBlob(index) {
   var font = currentFont(), preset = currentPreset();
   return loadFontFor(font, settings).catch(function () {}).then(function () {
@@ -970,10 +1396,10 @@ function renderToBlob(index) {
       settings: settings, preset: preset, font: font,
       pageLines: layout.pages[index] || [], pageIndex: index, bgImage: bgImage
     });
-    return new Promise(function (resolve) { canvas.toBlob(resolve, "image/png"); });
+    return canvasToOptimizedPng(canvas);
   });
 }
-function shareOrDownload(files, doneMsg) {
+function shareOrDownload(files, doneMsg, downloadMsg) {
   if (navigator.canShare && navigator.canShare({ files: files }) && navigator.share) {
     return navigator.share({ files: files }).then(function () {
       setNotice(doneMsg);
@@ -990,20 +1416,24 @@ function shareOrDownload(files, doneMsg) {
       return new Promise(function (r) { setTimeout(r, 350); });
     });
   });
-  return chain.then(function () { setNotice("ダウンロードしたヤンス。"); });
+  return chain.then(function () {
+    setNotice(downloadMsg || "ダウンロードしたヤンス。");
+  });
 }
 function savePages(indices) {
   if (busy) return;
-  busy = true; setNotice("");
+  busy = true; setNotice("PNGを作っているヤンス…");
   $("save-one").disabled = true; $("save-all").disabled = true;
   var files = [];
   var chain = Promise.resolve();
   indices.forEach(function (index) {
     chain = chain.then(function () {
       return renderToBlob(index).then(function (blob) {
-        if (blob) files.push(new File([blob],
-          "shosetsu-page-" + (settings.startPage + index) + ".png",
-          { type: "image/png" }));
+        if (blob) {
+          files.push(new File([blob],
+            "shosetsu-page-" + (settings.startPage + index) + ".png",
+            { type: "image/png" }));
+        }
       });
     });
   });
@@ -1012,8 +1442,13 @@ function savePages(indices) {
       setNotice("画像を作れなかったヤンス。もう一度試してほしいヤンス。");
       return null;
     }
+    var maxKb = Math.max.apply(null, files.map(function (f) { return f.size; })) / 1024;
+    var sizeText = files.length === 1
+      ? "約" + Math.round(maxKb) + "KB"
+      : "1枚あたり最大約" + Math.round(maxKb) + "KB";
     return shareOrDownload(files,
-      "共有シートを開いたヤンス。「画像を保存」で写真に入るヤンス。");
+      "PNGを用意したヤンス（" + sizeText + "、1080×1920）。「画像を保存」で写真に入るヤンス。",
+      "PNGをダウンロードしたヤンス（" + sizeText + "、1080×1920）。");
   }).catch(function (err) {
     if (err && err.name === "AbortError") setNotice("");
     else setNotice("保存できなかったヤンス。プレビュー画像の長押し保存も試せるヤンス。");
@@ -1025,8 +1460,8 @@ function savePages(indices) {
 
 /* ===== イベント配線 ===== */
 function init() {
-  buildColorRow("bg-color-row", "背景色", "bgColor", BG_SWATCHES);
-  buildColorRow("text-color-row", "文字色", "textColor", TEXT_SWATCHES);
+  buildColorRow("bg-color-row", "紙の色", "bgColor", BG_SWATCHES);
+  buildColorRow("text-color-row", "文字の色", "textColor", TEXT_SWATCHES);
   buildPatternGroup();
   buildChecks();
   buildRadios("kinsoku-group", "kinsoku", [
