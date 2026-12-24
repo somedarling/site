@@ -1,0 +1,1137 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>小説メーカー</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=BIZ+UDMincho:wght@400&family=Klee+One:wght@400&family=Zen+Maru+Gothic:wght@400&display=swap" rel="stylesheet" />
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:#fdf6f0; --surface:#fffdf9; --surface-alt:#f7ece2;
+  --text:#4a3436; --dim:#8a7370; --border:#ecd9d2;
+  --accent:#3f8f7a; --accent-soft:#d9efe6;
+  --pink:#e88bb0; --pink-soft:#fbe3ee; --on-accent:#ffffff;
+  --radius:14px;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#221a1e; --surface:#2e2329; --surface-alt:#3a2c34;
+    --text:#f3e4e0; --dim:#bfa5a8; --border:#4d3a44;
+    --accent:#7fc8b5; --accent-soft:#2c4540;
+    --pink:#e88bb0; --pink-soft:#4a3040; --on-accent:#17352d;
+  }
+}
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--text);
+  font-family:"Hiragino Maru Gothic ProN","Hiragino Sans",system-ui,sans-serif;
+  padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+}
+button,[role="button"],select,summary,input:not([type="checkbox"],[type="radio"]){min-height:2.25rem}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+input,textarea{font:inherit;color:inherit}
+h2{font-size:1rem;margin:0 0 .75rem}
+h3{font-size:.875rem;margin:1rem 0 .25rem}
+
+/* 上部バー: 字数 + 生成する */
+.topbar{position:sticky;top:0;z-index:20;padding-top:env(safe-area-inset-top,0px);background:var(--bg)}
+.topbar-inner{display:flex;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.count{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  background:var(--pink);color:#fff;padding:.5rem .5rem;text-align:center}
+.count-main{font-size:1rem;font-weight:700;line-height:1.25}
+.count-sub{font-size:.75rem;line-height:1.25;opacity:.95}
+.generate{flex:1;background:#33415e;color:#fff;padding:.5rem 1rem;font-size:1.125rem;font-weight:700}
+.generate:active{opacity:.85}
+
+main{max-width:72rem;margin:0 auto;padding:1rem 1rem 4rem;display:grid;gap:1.5rem}
+@media (min-width:1024px){
+  main{grid-template-columns:minmax(0,1fr) 420px}
+  .preview-sticky{position:sticky;top:6rem}
+}
+.col{display:flex;flex-direction:column;gap:1.25rem;min-width:0}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:1rem}
+.label{font-size:.875rem;font-weight:700;display:block;margin-bottom:.25rem}
+.field{width:100%;border:1px solid var(--border);background:var(--bg);border-radius:.5rem;
+  padding:.5rem .75rem;font-size:1rem;outline:none}
+.field:focus{border-color:var(--accent)}
+textarea.field{background:var(--surface);border-radius:var(--radius);line-height:1.65;resize:vertical}
+.hint{font-size:.75rem;color:var(--dim);margin:.25rem 0 0}
+.row-between{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin-bottom:.25rem}
+.pill{border-radius:999px;padding:.375rem 1rem;font-size:.875rem;font-weight:700;min-height:2.25rem}
+.pill-pink-soft{background:var(--pink-soft)}
+.pill-pink{background:var(--pink);color:#fff}
+.pill-surface{background:var(--surface)}
+.pill-alt{background:var(--surface-alt)}
+.pill-accent{background:var(--accent);color:var(--on-accent)}
+.pill-accent-soft{background:var(--accent-soft)}
+.confirm{margin-top:.5rem;border-radius:.5rem;background:var(--pink-soft);padding:.75rem}
+.confirm p{margin:0;font-size:.875rem;font-weight:700}
+.confirm .btns{margin-top:.5rem;display:flex;gap:.5rem;flex-wrap:wrap}
+.grid2{display:grid;gap:.75rem}
+@media (min-width:640px){.grid2{grid-template-columns:1fr 1fr}}
+.flex-wrap{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem;margin-top:.75rem}
+.check{display:flex;align-items:flex-start;gap:.5rem;min-height:2.5rem;padding:.25rem 0;font-size:1rem;cursor:pointer}
+.check input,.radio-row input{width:1.25rem;height:1.25rem;flex-shrink:0;accent-color:var(--accent);margin-top:.15rem}
+.check .sub{display:block;font-size:.875rem;color:var(--dim)}
+.radio-row{display:flex;align-items:center;gap:.5rem;min-height:2.5rem;font-size:1rem;cursor:pointer}
+.radio-row .sub{margin-left:.5rem;font-size:.875rem;color:var(--dim)}
+details{margin:.25rem 0 0 1.75rem;font-size:.875rem;color:var(--dim)}
+summary{cursor:pointer;padding:.25rem 0;font-weight:700;color:var(--accent)}
+details ul{margin:.25rem 0 .5rem;padding-left:1.25rem}
+details li{margin:.25rem 0}
+.swatches{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+.swatch{width:2.25rem;height:2.25rem;min-height:2.25rem;border-radius:999px;border:2px solid var(--border);padding:0}
+.swatch[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.color-pick{display:flex;align-items:center;gap:.5rem;font-size:.875rem}
+.color-pick input[type="color"]{width:3rem;height:2.25rem;cursor:pointer;border:1px solid var(--border);
+  border-radius:.5rem;background:transparent;padding:.125rem}
+.slider-row{display:flex;align-items:center;gap:.75rem;font-size:.875rem;margin-top:.5rem}
+.slider-row input[type="range"]{flex:1;accent-color:var(--accent);min-height:2.25rem}
+.file-label{display:inline-flex;align-items:center;cursor:pointer}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.bg-name{max-width:10rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.75rem;color:var(--dim)}
+.canvas-wrap{overflow:hidden;border-radius:var(--radius);border:1px solid var(--border);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+canvas{display:block;width:100%;height:auto}
+.pager{margin-top:.75rem;display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+.pager .pill{background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.1);padding:.5rem 1rem}
+.page-ind{font-size:.875rem;font-weight:700}
+.save-grid{margin-top:.75rem;display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+.save-grid button{border-radius:999px;padding:.75rem 1rem;font-weight:700}
+.save-one{background:var(--accent);color:var(--on-accent)}
+.save-all{background:var(--pink);color:#fff}
+.notice{margin-top:.5rem;border-radius:.5rem;background:var(--accent-soft);padding:.5rem .75rem;font-size:.875rem}
+.empty-note{margin-top:.75rem;border-radius:.5rem;background:var(--pink-soft);padding:.5rem .75rem;font-size:.875rem}
+.center-hint{margin-top:.5rem;text-align:center;font-size:.75rem;color:var(--dim)}
+[hidden]{display:none !important}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-inner">
+    <div class="count">
+      <span class="count-main" id="count-main">現在0字</span>
+      <span class="count-sub" id="count-sub">（1ページ0行0字）</span>
+    </div>
+    <button type="button" class="generate" id="generate">✎ 生成する</button>
+  </div>
+</div>
+
+<main>
+  <div class="col">
+    <section aria-label="本文入力">
+      <div class="row-between">
+        <label class="label" for="body-text" style="margin:0">本文</label>
+        <button type="button" class="pill pill-pink-soft" id="clear-btn" disabled>本文クリア</button>
+      </div>
+      <textarea id="body-text" class="field" rows="12"
+        placeholder="ここに小説の本文を貼るヤンス。&#10;改行で段落、=== の行で改ページできるヤンス。"></textarea>
+      <div class="confirm" id="clear-confirm" role="alertdialog" aria-label="本文クリアの確認" hidden>
+        <p>本文を全部消すヤンスか？　消したら元に戻せないヤンス。</p>
+        <div class="btns">
+          <button type="button" class="pill pill-pink" id="clear-yes">全部消す</button>
+          <button type="button" class="pill pill-surface" id="clear-no">やめる</button>
+        </div>
+      </div>
+      <p class="hint" id="autosave-hint">入力はこの端末に自動保存されるヤンス。プレビューは入力しながらすぐ変わるヤンス。</p>
+    </section>
+
+    <section class="card" aria-label="付記とページ番号">
+      <div class="grid2">
+        <div>
+          <label class="label" for="note">付記（左上）</label>
+          <input id="note" class="field" type="text" placeholder="作品名など" />
+        </div>
+        <div>
+          <label class="label" for="author">作者名（右下）</label>
+          <input id="author" class="field" type="text" />
+        </div>
+      </div>
+      <div class="flex-wrap">
+        <label class="check" style="min-height:2.25rem">
+          <input type="checkbox" id="show-page-number" />ページ番号をつける（左下）
+        </label>
+        <label style="display:flex;align-items:center;gap:.5rem">
+          <input id="start-page" class="field" type="number" min="0" max="9999"
+            aria-label="開始ページ番号" style="width:5rem;padding:.25rem .5rem" />ページから
+        </label>
+      </div>
+    </section>
+
+    <section class="card" aria-label="色と背景">
+      <h2>背景と文字の色</h2>
+      <div id="bg-color-row"></div>
+      <div id="text-color-row"></div>
+      <div style="margin-top:1rem">
+        <span class="label">背景の模様</span>
+        <div class="swatches" role="radiogroup" aria-label="背景の模様" id="pattern-group"></div>
+        <label class="slider-row" id="pattern-opacity-row">模様の濃さ
+          <input type="range" id="pattern-opacity" min="0" max="100" aria-label="模様の濃さ" />
+        </label>
+      </div>
+      <div style="margin-top:1rem">
+        <span class="label">背景画像（素材写真など）</span>
+        <div class="swatches">
+          <label class="pill pill-accent-soft file-label">画像を選ぶ
+            <input type="file" id="bg-image-file" accept="image/*" class="sr-only" aria-label="背景画像を選ぶ" />
+          </label>
+          <span class="bg-name" id="bg-image-name" hidden></span>
+          <button type="button" class="pill pill-alt" id="bg-image-remove" hidden>外す</button>
+        </div>
+        <label class="slider-row" id="bg-fade-row" hidden>背景色で薄める
+          <input type="range" id="bg-image-fade" min="0" max="90" aria-label="背景画像を背景色で薄める割合" />
+        </label>
+      </div>
+    </section>
+
+    <section class="card" aria-label="変換処理の設定">
+      <h2>変換処理の設定</h2>
+      <label class="check">
+        <input type="checkbox" id="assist" />
+        <span>お節介アシストを適用
+          <span class="sub">符号自動変換、字下げ、空白挿入、行詰めなど</span></span>
+      </label>
+      <details>
+        <summary>お節介アシストの詳細</summary>
+        <ul>
+          <li>「...」「…」→「……」、「--」「——」→「――」にそろえる</li>
+          <li>「──」「――」などの並んだ線は、縦書きのダッシュとして縦に描く</li>
+          <li>半角の「!」「?」を全角にし、「！？」の後に全角スペースを入れる</li>
+          <li>「！？」「！！」などの組み合わせは縦中横で1マスに入れる</li>
+          <li>段落の頭を一字下げる（「『で始まる行は下げない）</li>
+          <li>行頭に来てはいけない文字は前の行に詰める（行頭禁則）</li>
+        </ul>
+      </details>
+      <h3>その他の変換処理</h3>
+      <div id="convert-checks"></div>
+      <h3>行頭禁則</h3>
+      <div class="flex-wrap" style="margin-top:0" role="radiogroup" aria-label="行頭禁則" id="kinsoku-group"></div>
+    </section>
+
+    <section class="card" aria-label="本文組と書体">
+      <h2 style="margin-bottom:.25rem">本文組（2段組）</h2>
+      <div role="radiogroup" aria-label="本文組" id="preset-group"></div>
+      <h2 style="margin:1rem 0 .25rem">書体の選択</h2>
+      <div role="radiogroup" aria-label="書体の選択" id="font-group"></div>
+      <p class="hint" id="font-loading" role="status" hidden></p>
+      <p class="hint" style="margin-top:.5rem">付記・作者名・ページ番号も選んだ書体で出るヤンス。いろはマルと瀬戸フォントは、選んだときに必要な分だけ読み込むヤンス。♡などの記号はマスの真ん中に出て、絵文字はカラーのまま出るヤンス（見た目は端末の絵文字次第ヤンス）。</p>
+    </section>
+  </div>
+
+  <section aria-label="プレビュー" id="preview" style="min-width:0;scroll-margin-top:6rem">
+    <div class="preview-sticky">
+      <div class="canvas-wrap">
+        <canvas id="page-canvas" width="1080" height="1920" role="img"
+          aria-label="生成ページのプレビュー 1ページ目"></canvas>
+      </div>
+      <div class="pager">
+        <button type="button" class="pill" id="prev-page">← 前のページ</button>
+        <span class="page-ind" id="page-ind" aria-live="polite">1 / 1 ページ</span>
+        <button type="button" class="pill" id="next-page">次のページ →</button>
+      </div>
+      <div class="save-grid">
+        <button type="button" class="save-one" id="save-one">このページを保存</button>
+        <button type="button" class="save-all" id="save-all">全1ページを保存</button>
+      </div>
+      <p class="center-hint">iPhoneでは共有シートから「画像を保存」で写真に入るヤンス。</p>
+      <p class="notice" id="notice" role="status" hidden></p>
+      <p class="empty-note" id="empty-note">本文を貼ると、ここに新書風の2段組ページがすぐ出るヤンス。色や書体は下の設定で変えられるヤンス。</p>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+/* ===== 小説メーカー 組版エンジン（設計書 code/typeset.ts の移植） =====
+   縦書き2段組・1080x1920 canvas描画。処理はすべてブラウザ内。 */
+
+var PRESETS = [
+  { id: "small", label: "文字小／2段", charsPerLine: 24, linesPerColumn: 17, lineHeight: 1.67 },
+  { id: "medium", label: "文字中／2段", charsPerLine: 22, linesPerColumn: 16, lineHeight: 1.67 },
+  { id: "small-wide", label: "文字小／広め／2段", charsPerLine: 24, linesPerColumn: 16, lineHeight: 1.75 },
+  { id: "medium-wide", label: "文字中／広め／2段", charsPerLine: 22, linesPerColumn: 15, lineHeight: 1.75 }
+];
+
+var FONTS = [
+  { id: "biz", label: "BIZ UD明朝",
+    family: '"BIZ UDMincho","Hiragino Mincho ProN","YuMincho","MS PMincho",serif',
+    loadNames: ["BIZ UDMincho"] },
+  { id: "klee", label: "クレー One（レギュラー）",
+    family: '"Klee One","Hiragino Maru Gothic ProN","Zen Maru Gothic",sans-serif',
+    loadNames: ["Klee One"] },
+  { id: "hiragino-maru", label: "ヒラギノ丸ゴ",
+    family: '"Hiragino Maru Gothic ProN","Hiragino Maru Gothic Pro","Zen Maru Gothic",sans-serif',
+    loadNames: ["Zen Maru Gothic"] },
+  { id: "irohamaru", label: "いろはマル（レギュラー）",
+    family: '"IrohamaruWeb","Hiragino Maru Gothic ProN","Zen Maru Gothic",sans-serif',
+    loadNames: ["IrohamaruWeb"], local: "irohamaru" },
+  { id: "setofont", label: "瀬戸フォント",
+    family: '"SetoFontWeb","Hiragino Maru Gothic ProN","Zen Maru Gothic",sans-serif',
+    loadNames: ["SetoFontWeb", "Zen Maru Gothic"], local: "setofont" }
+];
+
+var DEFAULT_SETTINGS = {
+  text: "", note: "", author: "冬鵺 @somedarling",
+  showPageNumber: true, startPage: 1,
+  presetId: "medium", fontId: "biz",
+  bgColor: "#ffd9e9", textColor: "#3d4a42",
+  pattern: "tile", patternOpacity: 0.5, bgImageFade: 0.35,
+  assist: true, pageBreakMarker: true, keepHalfwidth: false,
+  kanjiNumbers: false, indentParagraphs: false, kinsoku: "strong"
+};
+
+var PAGE_W = 1080, PAGE_H = 1920;
+
+/* ---------- テキスト変換 ---------- */
+var KANJI_DIGITS = ["〇","一","二","三","四","五","六","七","八","九"];
+
+function toFullwidthAlnum(s) {
+  return s.replace(/[!-~]/g, function (c) {
+    return String.fromCharCode(c.charCodeAt(0) + 0xfee0);
+  });
+}
+
+/* お節介アシスト: 符号の正規化、！？の後の空白など */
+function applyAssist(input) {
+  var s = input;
+  s = s.replace(/\.{3,}/g, "……");
+  s = s.replace(/‥/g, "……");
+  s = s.replace(/(?<!…)…(?!…)/g, "……");
+  s = s.replace(/-{2,}/g, "――");
+  s = s.replace(/—+/g, "――");
+  s = s.replace(/(?<!―)―(?!―)/g, "――");
+  s = s.replace(/!\?/g, "！？").replace(/\?!/g, "？！");
+  s = s.replace(/!+/g, function (m) { return "！".repeat(m.length); });
+  s = s.replace(/\?+/g, function (m) { return "？".repeat(m.length); });
+  s = s.replace(/([！？]+)(?=[^\s！？」』）】〕〉》・、。，．])/g, "$1　");
+  s = s.replace(/〜/g, "～");
+  return s;
+}
+
+function transformLine(line, settings) {
+  var s = line;
+  if (settings.assist) s = applyAssist(s);
+  if (settings.kanjiNumbers) {
+    s = s.replace(/[0-9０-９]/g, function (c) {
+      var n = c.charCodeAt(0) <= 0x39 ? c.charCodeAt(0) - 0x30 : c.charCodeAt(0) - 0xff10;
+      return KANJI_DIGITS[n] || c;
+    });
+  }
+  if (!settings.keepHalfwidth) {
+    s = toFullwidthAlnum(s);
+    s = s.replace(/ /g, "　");
+  }
+  return s;
+}
+
+/* ---------- 行分割と禁則 ---------- */
+var WEAK_PROHIBITED = new Set(Array.from("、。！？：；）」』】〕〉》・,.!?"));
+var STRONG_EXTRA = new Set(Array.from(
+  "ー～…‥─━―—－–ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶㇰ㇭㇮㇯ㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ"));
+var OPENING = new Set(Array.from("「『（【〔〈《([{"));
+
+function isProhibitedAtLineStart(ch, kinsoku) {
+  if (kinsoku === "none") return false;
+  if (WEAK_PROHIBITED.has(ch.charAt(0))) return true;
+  if (kinsoku === "strong" && STRONG_EXTRA.has(ch.charAt(0))) return true;
+  return false;
+}
+
+function breakParagraph(chars, capacity, kinsoku) {
+  if (chars.length === 0) return [[]];
+  var lines = [], i = 0;
+  while (i < chars.length) {
+    var take = Math.min(capacity, chars.length - i);
+    var hasMore = function () { return i + take < chars.length; };
+    while (hasMore() && isProhibitedAtLineStart(chars[i + take] || "", kinsoku) && take < capacity + 2) {
+      take += 1;
+    }
+    if (kinsoku !== "none" && hasMore() && take > 1 && take <= capacity) {
+      var last = chars[i + take - 1] || "";
+      if (OPENING.has(last.charAt(0))) take -= 1;
+    }
+    lines.push(chars.slice(i, i + take));
+    i += take;
+  }
+  return lines;
+}
+
+var graphemeSegmenter =
+  (typeof Intl !== "undefined" && "Segmenter" in Intl)
+    ? new Intl.Segmenter("ja", { granularity: "grapheme" }) : null;
+function graphemes(line) {
+  return graphemeSegmenter
+    ? Array.from(graphemeSegmenter.segment(line), function (s) { return s.segment; })
+    : Array.from(line);
+}
+
+/* お節介アシスト: 「！？」「！！」などは縦中横として1マスにまとめる */
+function tokenizeLine(line, assist) {
+  var raw = graphemes(line);
+  if (!assist) return raw;
+  var out = [];
+  for (var i = 0; i < raw.length; i++) {
+    var ch = raw[i] || "", next = raw[i + 1] || "";
+    if ((ch === "！" || ch === "？") && (next === "！" || next === "？")) {
+      out.push(ch + next); i++;
+    } else out.push(ch);
+  }
+  return out;
+}
+
+function layoutText(settings, preset) {
+  var rawLines = settings.text.replace(/\r\n?/g, "\n").split("\n");
+  var indent = settings.assist || settings.indentParagraphs;
+  var linesPerPage = preset.linesPerColumn * 2;
+  var pages = [], current = [], charCount = 0;
+  function pushLine(line) {
+    if (current.length >= linesPerPage) { pages.push(current); current = []; }
+    current.push(line);
+  }
+  function pageBreak() {
+    if (current.length > 0 || pages.length > 0) { pages.push(current); current = []; }
+  }
+  rawLines.forEach(function (raw) {
+    var trimmed = raw.trim();
+    if (settings.pageBreakMarker && /^={3,}$/.test(trimmed)) { pageBreak(); return; }
+    charCount += Array.from(raw.replace(/[\s　]/g, "")).length;
+    var line = transformLine(raw, settings);
+    if (indent && line.length > 0 && !/^[「『（【〔〈《　\s]/.test(line)) line = "　" + line;
+    var chars = tokenizeLine(line, settings.assist);
+    breakParagraph(chars, preset.charsPerLine, settings.kinsoku).forEach(pushLine);
+  });
+  if (current.length > 0 || pages.length === 0) pages.push(current);
+  var lastPage = pages[pages.length - 1] || [];
+  var lastLine = lastPage[lastPage.length - 1] || [];
+  return {
+    pages: pages, charCount: charCount,
+    lastPageLines: lastPage.length,
+    lastLineChars: lastLine.filter(function (c) { return c !== "　"; }).length
+  };
+}
+
+/* ---------- canvas描画 ---------- */
+function seededRandom(seed) {
+  var state = seed * 2654435761 + 1013904223;
+  return function () {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+function hexToRgb(hex) {
+  var m = /^#?([0-9a-f]{6})$/i.exec(String(hex).trim());
+  if (!m || !m[1]) return { r: 255, g: 217, b: 233 };
+  var n = parseInt(m[1], 16);
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+}
+function rgba(hex, alpha) {
+  var c = hexToRgb(hex);
+  return "rgba(" + c.r + "," + c.g + "," + c.b + "," + alpha + ")";
+}
+function shadeToHex(hex, factor) {
+  var c = hexToRgb(hex);
+  function f(v) {
+    return Math.max(0, Math.min(255, Math.round(
+      factor < 1 ? v * factor : v + (255 - v) * (factor - 1))));
+  }
+  function toHex(v) { return f(v).toString(16).padStart(2, "0"); }
+  return "#" + toHex(c.r) + toHex(c.g) + toHex(c.b);
+}
+
+var HALFWIDTH = /[!-~]/;
+
+/* 字形配置表（決定的方式。インク範囲はBIZ UD明朝実測・em）。
+   句読点は行の右側、括弧は台詞に寄せすぎずマス中央付近に息の余地を残す。 */
+var PLACEMENT = new Map();
+function place(chars, box, target, rotate) {
+  Array.from(chars).forEach(function (ch) {
+    PLACEMENT.set(ch, { box: box, target: target, rotate: !!rotate });
+  });
+}
+place("、", [0.063,0.282,-0.075,0.166], [0.34,-0.2]);
+place("。", [0.06,0.32,-0.085,0.175], [0.32,-0.2]);
+place("，", [0.071,0.227,-0.119,0.171], [0.37,-0.2]);
+place("．", [0.071,0.227,-0.04,0.116], [0.37,-0.2]);
+place("・", [0.42,0.58,0.3,0.46], [0,0]);
+place("：", [0.428,0.572,0.108,0.652], [0,0], true);
+place("；", [0.428,0.572,-0.043,0.652], [0,0]);
+place("！", [0.428,0.572,-0.049,0.816], [0,0]);
+place("？", [0.23,0.765,-0.049,0.816], [0,0]);
+place("「", [0.66,0.93,0.1,0.855], [0,0.1], true);
+place("」", [0.07,0.34,-0.095,0.66], [0,-0.1], true);
+place("『", [0.553,0.93,0.09,0.855], [0,0.1], true);
+place("』", [0.07,0.447,-0.095,0.67], [0,-0.1], true);
+place("（〔", [0.66,0.93,-0.095,0.855], [0,0.1], true);
+place("）〕", [0.07,0.341,-0.095,0.855], [0,-0.1], true);
+place("【", [0.676,0.93,-0.095,0.855], [0,0.1], true);
+place("】", [0.07,0.324,-0.095,0.855], [0,-0.1], true);
+place("〈", [0.585,0.93,-0.095,0.855], [0,0.1], true);
+place("〉", [0.07,0.415,-0.095,0.855], [0,-0.1], true);
+place("《", [0.546,0.93,-0.095,0.855], [0,0.1], true);
+place("》", [0.07,0.454,-0.095,0.855], [0,-0.1], true);
+place("ー", [0.079,0.923,0.345,0.472], [0,0], true);
+place("～〜", [0.11,0.89,0.276,0.484], [0,0], true);
+place("…", [0.099,0.901,0.311,0.449], [0,0], true);
+place("‥", [0.178,0.822,0.308,0.452], [0,0], true);
+place("＝", [0.08,0.92,0.3,0.46], [0,0], true);
+
+/* ダッシュの線は縦に引く（「──」「――」で切れ目のない1本になる） */
+var DASH_CHARS = new Set(Array.from("─━―—–‐−－⎯"));
+var DASH_THICKNESS = 0.065, HEAVY_DASH_THICKNESS = 0.11;
+
+/* 小書きかな（っゃゅょ等）は右へ +0.18em 寄せる */
+var SMALL_KANA = new Set(Array.from(
+  "ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶㇰ㇭㇮㇯ㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ"));
+var SMALL_KANA_SHIFT = 0.18;
+
+/* 記号・絵文字はマスの真ん中。絵文字はカラーのまま。 */
+function isSymbolOrEmoji(ch) {
+  if (/[\uFE0F\u200D]/.test(ch) || /[\u{1F3FB}-\u{1F3FF}]/u.test(ch)) return true;
+  var cp = ch.codePointAt(0) || 0;
+  return cp >= 0x1f000 ||
+    (cp >= 0x2190 && cp <= 0x2bff) ||
+    (cp >= 0x2020 && cp <= 0x205f) ||
+    (cp >= 0x00a1 && cp <= 0x00bf) ||
+    cp === 0x00d7 || cp === 0x00f7 ||
+    cp === 0x3030 || cp === 0x303d || cp === 0x3297 || cp === 0x3299;
+}
+
+var BASELINE_OFFSET = 0.38;
+
+function drawChar(ctx, ch, cx, cy, fontSize, fontFamily, keepHalfwidth) {
+  if (ch === "　" || ch === " ") return;
+  ctx.save();
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  /* 縦中横: ！？の組を0.8em・字送り0.44emで1マスに横並び */
+  if (/^[！？][！？]$/.test(ch)) {
+    var size = fontSize * 0.8;
+    ctx.font = size + "px " + fontFamily;
+    ctx.textAlign = "center";
+    Array.from(ch).forEach(function (glyph, i) {
+      ctx.fillText(glyph, cx + (i - 0.5) * fontSize * 0.44, cy + BASELINE_OFFSET * size);
+    });
+    ctx.restore(); return;
+  }
+  if (DASH_CHARS.has(ch)) {
+    var thickness = (ch === "━" ? HEAVY_DASH_THICKNESS : DASH_THICKNESS) * fontSize;
+    ctx.fillRect(cx - thickness / 2, cy - fontSize / 2, thickness, fontSize);
+    ctx.restore(); return;
+  }
+  var p = PLACEMENT.get(ch);
+  if (p) {
+    var inkCx = ((p.box[0] + p.box[1]) / 2) * fontSize;
+    var inkCy = (-(p.box[2] + p.box[3]) / 2) * fontSize;
+    ctx.translate(cx, cy);
+    if (p.rotate) ctx.rotate(Math.PI / 2);
+    var tx = (p.rotate ? p.target[1] : p.target[0]) * fontSize;
+    var ty = (p.rotate ? -p.target[0] : p.target[1]) * fontSize;
+    ctx.fillText(ch, tx - inkCx, ty - inkCy);
+    ctx.restore(); return;
+  }
+  if (isSymbolOrEmoji(ch)) {
+    ctx.font = fontSize + "px " + fontFamily +
+      ',"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji"';
+    ctx.textAlign = "center";
+    var m = ctx.measureText(ch);
+    var asc = m.actualBoundingBoxAscent, desc = m.actualBoundingBoxDescent;
+    if (Number.isFinite(asc) && Number.isFinite(desc) && asc > 0 &&
+        asc + desc > fontSize * 0.1 && asc + desc < fontSize * 1.8) {
+      ctx.textBaseline = "alphabetic";
+      ctx.fillText(ch, cx, cy + (asc - desc) / 2);
+    } else {
+      ctx.textBaseline = "middle";
+      ctx.fillText(ch, cx, cy);
+    }
+    ctx.restore(); return;
+  }
+  if (keepHalfwidth && HALFWIDTH.test(ch)) {
+    ctx.translate(cx, cy);
+    ctx.rotate(Math.PI / 2);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(ch, 0, 0);
+    ctx.restore(); return;
+  }
+  var shiftX = SMALL_KANA.has(ch) ? SMALL_KANA_SHIFT * fontSize : 0;
+  ctx.fillText(ch, cx - fontSize / 2 + shiftX, cy + BASELINE_OFFSET * fontSize);
+  ctx.restore();
+}
+
+function renderPage(canvas, opts) {
+  var settings = opts.settings, preset = opts.preset, font = opts.font;
+  var pageLines = opts.pageLines, pageIndex = opts.pageIndex, bgImage = opts.bgImage;
+  canvas.width = PAGE_W; canvas.height = PAGE_H;
+  var ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  ctx.fillStyle = settings.bgColor;
+  ctx.fillRect(0, 0, PAGE_W, PAGE_H);
+  if (bgImage && bgImage.naturalWidth > 0) {
+    var scale = Math.max(PAGE_W / bgImage.naturalWidth, PAGE_H / bgImage.naturalHeight);
+    var w = bgImage.naturalWidth * scale, h = bgImage.naturalHeight * scale;
+    ctx.drawImage(bgImage, (PAGE_W - w) / 2, (PAGE_H - h) / 2, w, h);
+    if (settings.bgImageFade > 0) {
+      ctx.fillStyle = rgba(settings.bgColor, settings.bgImageFade);
+      ctx.fillRect(0, 0, PAGE_W, PAGE_H);
+    }
+  }
+
+  if (settings.pattern !== "none" && settings.patternOpacity > 0) {
+    var rand = seededRandom(pageIndex + 7);
+    var alpha = settings.patternOpacity;
+    if (settings.pattern === "tile") {
+      for (var i = 0; i < 90; i++) {
+        var x = rand() * PAGE_W, y = rand() * PAGE_H;
+        var size = 26 + rand() * 96, kind = rand();
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate((rand() - 0.5) * 0.9);
+        ctx.fillStyle = kind < 0.45
+          ? "rgba(255,255,255," + (0.16 * alpha) + ")"
+          : kind < 0.8
+            ? rgba(shadeToHex(settings.bgColor, 0.88), 0.35 * alpha)
+            : rgba(shadeToHex(settings.bgColor, 1.12), 0.3 * alpha);
+        ctx.fillRect(-size / 2, -size / 2, size, size);
+        ctx.restore();
+      }
+    } else {
+      ctx.fillStyle = "rgba(255,255,255," + (0.35 * alpha) + ")";
+      for (var dy = 36; dy < PAGE_H; dy += 72) {
+        for (var dx = 36; dx < PAGE_W; dx += 72) {
+          ctx.beginPath(); ctx.arc(dx, dy, 7, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }
+  }
+
+  var marginX = 96, bodyTop = 176, bodyBottom = PAGE_H - 176, gapRatio = 2.3;
+  var fontByWidth = (PAGE_W - marginX * 2) / ((preset.linesPerColumn - 1) * preset.lineHeight + 1);
+  var fontByHeight = (bodyBottom - bodyTop) / (preset.charsPerLine * 2 + gapRatio);
+  var fontSize = Math.min(fontByWidth, fontByHeight);
+  var linePitch = fontSize * preset.lineHeight;
+  var columnHeight = preset.charsPerLine * fontSize;
+  var totalHeight = columnHeight * 2 + fontSize * gapRatio;
+  var startY = bodyTop + (bodyBottom - bodyTop - totalHeight) / 2;
+  var firstLineX = PAGE_W - marginX - fontSize / 2;
+
+  ctx.fillStyle = settings.textColor;
+  ctx.font = fontSize + "px " + font.family;
+
+  pageLines.forEach(function (line, lineIndex) {
+    var column = lineIndex < preset.linesPerColumn ? 0 : 1;
+    var indexInColumn = lineIndex % preset.linesPerColumn;
+    var x = firstLineX - indexInColumn * linePitch;
+    var top = startY + column * (columnHeight + fontSize * gapRatio);
+    var step = line.length > preset.charsPerLine ? columnHeight / line.length : fontSize;
+    line.forEach(function (ch, charIndex) {
+      var cy = top + step * (charIndex + 0.5);
+      drawChar(ctx, ch, x, cy, fontSize, font.family, settings.keepHalfwidth);
+    });
+  });
+
+  /* 付記・ページ番号・作者名も選択書体で */
+  ctx.textBaseline = "middle";
+  var smallFont = Math.max(30, fontSize * 0.92);
+  ctx.font = smallFont + "px " + font.family;
+  if (settings.note.trim()) {
+    ctx.textAlign = "left";
+    ctx.fillText(settings.note.trim(), 72, 88);
+  }
+  if (settings.showPageNumber) {
+    ctx.textAlign = "left";
+    ctx.fillText(String(settings.startPage + pageIndex), 72, PAGE_H - 92);
+  }
+  if (settings.author.trim()) {
+    ctx.textAlign = "right";
+    ctx.fillText(settings.author.trim(), PAGE_W - 72, PAGE_H - 92);
+  }
+}
+</script>
+
+<script>
+"use strict";
+/* 添付HTMLに含まれていなかったフォントは Web フォントとして読み込む。 */
+var LOCAL_FONTS = {
+  irohamaru: { family: "IrohamaruWeb", file: "assets/fonts/irohamaru-regular.woff2" },
+  setofont: { family: "SetoFontWeb", file: "assets/fonts/setofont.woff2" }
+};
+var injectedFonts = new Set();
+function ensureLocalFont(kind) {
+  if (injectedFonts.has(kind)) return;
+  injectedFonts.add(kind);
+  var info = LOCAL_FONTS[kind];
+  var css = '@font-face{font-family:"' + info.family + '";src:url("' + info.file +
+    '") format("woff2");font-weight:400;font-style:normal;font-display:swap;}';
+  var style = document.createElement("style");
+  style.dataset.localFont = kind;
+  style.textContent = css;
+  document.head.appendChild(style);
+}
+
+/* 描画前に本文＋付記＋作者名のグリフ読み込みを待つ（タイトル・作者名も選択書体で） */
+function loadFontFor(font, settings) {
+  if (font.local) ensureLocalFont(font.local);
+  var chars = Array.from(new Set(
+    settings.text + settings.note + settings.author + "0123456789あいうえお漢字")).join("");
+  return Promise.all(font.loadNames.map(function (name) {
+    return document.fonts.load('40px "' + name + '"', chars).catch(function () { return []; });
+  }));
+}
+
+/* ===== 状態・保存 ===== */
+/* 保存キーは旧名のまま（既存の保存済み本文・設定を引き継ぐため） */
+var STORAGE_KEY = "shinsho-page-maker-v1";
+var STORAGE_AT_KEY = "shinsho-page-maker-v1-saved-at";
+
+function readEmbedded() {
+  var el = document.getElementById("embedded-settings");
+  if (!el) return null;
+  try { return JSON.parse(el.textContent); } catch (e) { return null; }
+}
+function loadInitial() {
+  var embedded = readEmbedded();
+  var stored = null, storedAt = 0;
+  try {
+    var raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) stored = JSON.parse(raw);
+    storedAt = Number(localStorage.getItem(STORAGE_AT_KEY)) || 0;
+  } catch (e) { /* 保存が使えない環境でも道具は動く */ }
+  /* 単独HTMLに埋め込まれた本文が、端末保存より新しければそちらを使う */
+  if (embedded && embedded.settings && (!stored || (embedded.exportedAt || 0) > storedAt)) {
+    return { settings: Object.assign({}, DEFAULT_SETTINGS, embedded.settings),
+             bgImageDataUrl: embedded.bgImageDataUrl || "",
+             bgImageName: embedded.bgImageName || "" };
+  }
+  return { settings: Object.assign({}, DEFAULT_SETTINGS, stored || {}),
+           bgImageDataUrl: "", bgImageName: "" };
+}
+
+var initial = loadInitial();
+var settings = initial.settings;
+var pageIndex = 0;
+var bgImage = null;
+var bgImageDataUrl = initial.bgImageDataUrl || "";
+var bgImageName = initial.bgImageName || "";
+var busy = false;
+var loadedFontIds = new Set();
+var layout = null;
+
+var BG_SWATCHES = [
+  { label: "ピンク", value: "#ffd9e9" }, { label: "ミント", value: "#d7f0e4" },
+  { label: "クリーム", value: "#fdf3dd" }, { label: "ラベンダー", value: "#e3ddf7" },
+  { label: "そら", value: "#d9ecfa" }, { label: "白", value: "#ffffff" },
+  { label: "墨", value: "#2b2b30" }
+];
+var TEXT_SWATCHES = [
+  { label: "深緑灰", value: "#3d4a42" }, { label: "黒", value: "#222222" },
+  { label: "茶", value: "#5a3a2e" }, { label: "紺", value: "#2c3a5e" },
+  { label: "マルーン", value: "#6e2b3a" }, { label: "白", value: "#ffffff" }
+];
+
+function $(id) { return document.getElementById(id); }
+function currentPreset() {
+  return PRESETS.find(function (p) { return p.id === settings.presetId; }) || PRESETS[1];
+}
+function currentFont() {
+  return FONTS.find(function (f) { return f.id === settings.fontId; }) || FONTS[0];
+}
+function setNotice(msg) {
+  var el = $("notice");
+  el.textContent = msg || "";
+  el.hidden = !msg;
+}
+
+var saveTimer = null;
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(function () {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+      localStorage.setItem(STORAGE_AT_KEY, String(Date.now()));
+    } catch (e) { /* 保存できなくても生成はできる */ }
+  }, 300);
+}
+
+var renderTimer = null, renderSeq = 0;
+function scheduleRender() {
+  clearTimeout(renderTimer);
+  renderTimer = setTimeout(renderPreview, 120);
+}
+function renderPreview() {
+  var seq = ++renderSeq;
+  var font = currentFont(), preset = currentPreset();
+  layout = layoutText(settings, preset);
+  var pageCount = layout.pages.length;
+  if (pageIndex > pageCount - 1) pageIndex = pageCount - 1;
+  if (pageIndex < 0) pageIndex = 0;
+  updateChrome(pageCount);
+  var firstLoad = !loadedFontIds.has(font.id);
+  if (firstLoad) {
+    var fl = $("font-loading");
+    fl.textContent = "「" + font.label + "」を読み込んでいるヤンス…";
+    fl.hidden = false;
+  }
+  loadFontFor(font, settings).catch(function () {}).then(function () {
+    loadedFontIds.add(font.id);
+    if (firstLoad) $("font-loading").hidden = true;
+    if (seq !== renderSeq) return;
+    renderPage($("page-canvas"), {
+      settings: settings, preset: preset, font: font,
+      pageLines: layout.pages[pageIndex] || [], pageIndex: pageIndex, bgImage: bgImage
+    });
+    $("page-canvas").setAttribute("aria-label",
+      "生成ページのプレビュー " + (pageIndex + 1) + "ページ目");
+  });
+}
+function updateChrome(pageCount) {
+  $("count-main").textContent = "現在" + layout.charCount + "字";
+  $("count-sub").textContent = "（" + pageCount + "ページ" +
+    layout.lastPageLines + "行" + layout.lastLineChars + "字）";
+  $("page-ind").textContent = (pageIndex + 1) + " / " + pageCount + " ページ";
+  $("prev-page").disabled = pageIndex <= 0;
+  $("next-page").disabled = pageIndex >= pageCount - 1;
+  $("save-all").textContent = "全" + pageCount + "ページを保存";
+  $("clear-btn").disabled = !settings.text;
+  $("empty-note").hidden = !!settings.text.trim();
+}
+function update(patch) {
+  Object.assign(settings, patch);
+  scheduleSave();
+  scheduleRender();
+}
+
+/* ===== UI構築 ===== */
+function buildColorRow(containerId, label, key, swatches) {
+  var wrap = $(containerId);
+  wrap.style.marginBottom = ".75rem";
+  var lab = document.createElement("span");
+  lab.className = "label"; lab.textContent = label;
+  wrap.appendChild(lab);
+  var row = document.createElement("div");
+  row.className = "swatches";
+  swatches.forEach(function (s) {
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "swatch";
+    b.style.backgroundColor = s.value;
+    b.setAttribute("aria-label", label + "を" + s.label + "にする");
+    b.dataset.value = s.value;
+    b.addEventListener("click", function () {
+      var patch = {}; patch[key] = s.value; update(patch); syncColorRows();
+    });
+    row.appendChild(b);
+  });
+  var pick = document.createElement("label");
+  pick.className = "color-pick";
+  var input = document.createElement("input");
+  input.type = "color"; input.id = key + "-input";
+  input.setAttribute("aria-label", label + "を自由に選ぶ");
+  input.addEventListener("input", function () {
+    var patch = {}; patch[key] = input.value; update(patch); syncColorRows();
+  });
+  var val = document.createElement("span");
+  val.id = key + "-value";
+  pick.appendChild(input); pick.appendChild(val);
+  row.appendChild(pick);
+  wrap.appendChild(row);
+}
+function syncColorRows() {
+  [["bgColor", "bg-color-row"], ["textColor", "text-color-row"]].forEach(function (pair) {
+    var key = pair[0], value = settings[key];
+    $(pair[1]).querySelectorAll(".swatch").forEach(function (b) {
+      b.setAttribute("aria-pressed",
+        String(b.dataset.value.toLowerCase() === value.toLowerCase()));
+    });
+    $(key + "-input").value = value;
+    $(key + "-value").textContent = value;
+  });
+}
+
+function buildPatternGroup() {
+  var group = $("pattern-group");
+  [["tile", "タイル"], ["dot", "ドット"], ["none", "なし"]].forEach(function (pair) {
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "pill"; b.textContent = pair[1];
+    b.setAttribute("role", "radio"); b.dataset.value = pair[0];
+    b.addEventListener("click", function () {
+      update({ pattern: pair[0] }); syncPatternGroup();
+    });
+    group.appendChild(b);
+  });
+}
+function syncPatternGroup() {
+  $("pattern-group").querySelectorAll("button").forEach(function (b) {
+    var on = b.dataset.value === settings.pattern;
+    b.setAttribute("aria-checked", String(on));
+    b.className = "pill " + (on ? "pill-accent" : "pill-alt");
+  });
+  $("pattern-opacity-row").hidden = settings.pattern === "none";
+}
+
+function buildChecks() {
+  var defs = [
+    ["pageBreakMarker", "=== の行で改ページする"],
+    ["keepHalfwidth", "半角英数字は半角のまま横倒れ表記（オフの場合は全角に自動変換）"],
+    ["kanjiNumbers", "数字を漢数字にする"],
+    ["indentParagraphs", "段落を字下げする（お節介アシストがオフでも）"]
+  ];
+  var wrap = $("convert-checks");
+  defs.forEach(function (def) {
+    var label = document.createElement("label");
+    label.className = "check";
+    var input = document.createElement("input");
+    input.type = "checkbox"; input.id = "check-" + def[0];
+    input.addEventListener("change", function () {
+      var patch = {}; patch[def[0]] = input.checked; update(patch);
+    });
+    var span = document.createElement("span");
+    span.textContent = def[1];
+    label.appendChild(input); label.appendChild(span);
+    wrap.appendChild(label);
+  });
+}
+
+function buildRadios(containerId, name, defs, key, renderLabel) {
+  var wrap = $(containerId);
+  defs.forEach(function (def) {
+    var label = document.createElement("label");
+    label.className = "radio-row";
+    var input = document.createElement("input");
+    input.type = "radio"; input.name = name; input.value = def.value;
+    input.addEventListener("change", function () {
+      if (!input.checked) return;
+      var patch = {}; patch[key] = def.value; update(patch);
+    });
+    label.appendChild(input);
+    label.appendChild(renderLabel(def));
+    wrap.appendChild(label);
+  });
+}
+
+function syncControls() {
+  $("body-text").value = settings.text;
+  $("note").value = settings.note;
+  $("author").value = settings.author;
+  $("show-page-number").checked = settings.showPageNumber;
+  $("start-page").value = settings.startPage;
+  $("assist").checked = settings.assist;
+  ["pageBreakMarker","keepHalfwidth","kanjiNumbers","indentParagraphs"].forEach(function (k) {
+    $("check-" + k).checked = !!settings[k];
+  });
+  document.querySelectorAll('input[name="kinsoku"]').forEach(function (r) {
+    r.checked = r.value === settings.kinsoku;
+  });
+  document.querySelectorAll('input[name="preset"]').forEach(function (r) {
+    r.checked = r.value === settings.presetId;
+  });
+  document.querySelectorAll('input[name="font"]').forEach(function (r) {
+    r.checked = r.value === settings.fontId;
+  });
+  $("pattern-opacity").value = Math.round(settings.patternOpacity * 100);
+  $("bg-image-fade").value = Math.round(settings.bgImageFade * 100);
+  syncColorRows();
+  syncPatternGroup();
+  syncBgImageUI();
+}
+function syncBgImageUI() {
+  var has = !!bgImage;
+  $("bg-image-name").hidden = !has;
+  $("bg-image-name").textContent = bgImageName;
+  $("bg-image-remove").hidden = !has;
+  $("bg-fade-row").hidden = !has;
+}
+
+/* ===== 背景画像 ===== */
+function setBgImageFromDataUrl(dataUrl, name) {
+  var img = new Image();
+  img.onload = function () {
+    bgImage = img; bgImageDataUrl = dataUrl; bgImageName = name;
+    syncBgImageUI(); scheduleRender();
+  };
+  img.onerror = function () {
+    setNotice("その画像は読み込めなかったヤンス。別の画像を試してほしいヤンス。");
+  };
+  img.src = dataUrl;
+}
+
+/* ===== ページ画像の保存（共有シート／ダウンロード） ===== */
+function renderToBlob(index) {
+  var font = currentFont(), preset = currentPreset();
+  return loadFontFor(font, settings).catch(function () {}).then(function () {
+    var canvas = document.createElement("canvas");
+    renderPage(canvas, {
+      settings: settings, preset: preset, font: font,
+      pageLines: layout.pages[index] || [], pageIndex: index, bgImage: bgImage
+    });
+    return new Promise(function (resolve) { canvas.toBlob(resolve, "image/png"); });
+  });
+}
+function shareOrDownload(files, doneMsg) {
+  if (navigator.canShare && navigator.canShare({ files: files }) && navigator.share) {
+    return navigator.share({ files: files }).then(function () {
+      setNotice(doneMsg);
+    });
+  }
+  var chain = Promise.resolve();
+  files.forEach(function (file) {
+    chain = chain.then(function () {
+      var url = URL.createObjectURL(file);
+      var a = document.createElement("a");
+      a.href = url; a.download = file.name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      return new Promise(function (r) { setTimeout(r, 350); });
+    });
+  });
+  return chain.then(function () { setNotice("ダウンロードしたヤンス。"); });
+}
+function savePages(indices) {
+  if (busy) return;
+  busy = true; setNotice("");
+  $("save-one").disabled = true; $("save-all").disabled = true;
+  var files = [];
+  var chain = Promise.resolve();
+  indices.forEach(function (index) {
+    chain = chain.then(function () {
+      return renderToBlob(index).then(function (blob) {
+        if (blob) files.push(new File([blob],
+          "shosetsu-page-" + (settings.startPage + index) + ".png",
+          { type: "image/png" }));
+      });
+    });
+  });
+  chain.then(function () {
+    if (files.length === 0) {
+      setNotice("画像を作れなかったヤンス。もう一度試してほしいヤンス。");
+      return null;
+    }
+    return shareOrDownload(files,
+      "共有シートを開いたヤンス。「画像を保存」で写真に入るヤンス。");
+  }).catch(function (err) {
+    if (err && err.name === "AbortError") setNotice("");
+    else setNotice("保存できなかったヤンス。プレビュー画像の長押し保存も試せるヤンス。");
+  }).then(function () {
+    busy = false;
+    $("save-one").disabled = false; $("save-all").disabled = false;
+  });
+}
+
+/* ===== イベント配線 ===== */
+function init() {
+  buildColorRow("bg-color-row", "背景色", "bgColor", BG_SWATCHES);
+  buildColorRow("text-color-row", "文字色", "textColor", TEXT_SWATCHES);
+  buildPatternGroup();
+  buildChecks();
+  buildRadios("kinsoku-group", "kinsoku", [
+    { value: "strong", label: "強い禁則（小書きかなを含む）" },
+    { value: "weak", label: "弱い禁則" },
+    { value: "none", label: "なし" }
+  ], "kinsoku", function (def) {
+    var s = document.createElement("span"); s.textContent = def.label; return s;
+  });
+  buildRadios("preset-group", "preset",
+    PRESETS.map(function (p) { return { value: p.id, preset: p }; }),
+    "presetId", function (def) {
+      var s = document.createElement("span");
+      s.textContent = def.preset.label;
+      var sub = document.createElement("span");
+      sub.className = "sub";
+      sub.textContent = "（" + def.preset.charsPerLine + "字×" +
+        def.preset.linesPerColumn + "行×2段｜行間" + def.preset.lineHeight + "）";
+      s.appendChild(sub);
+      return s;
+    });
+  buildRadios("font-group", "font",
+    FONTS.map(function (f) { return { value: f.id, font: f }; }),
+    "fontId", function (def) {
+      var s = document.createElement("span");
+      s.style.fontFamily = def.font.family;
+      s.textContent = def.font.label + "　あいうえお漢字";
+      /* 見本表示のため、選ぶ前でも書体を読み込めるよう注入だけしておく */
+      if (def.font.local) ensureLocalFont(def.font.local);
+      return s;
+    });
+
+  $("body-text").addEventListener("input", function (e) { update({ text: e.target.value }); });
+  $("note").addEventListener("input", function (e) { update({ note: e.target.value }); });
+  $("author").addEventListener("input", function (e) { update({ author: e.target.value }); });
+  $("show-page-number").addEventListener("change", function (e) {
+    update({ showPageNumber: e.target.checked });
+  });
+  $("start-page").addEventListener("input", function (e) {
+    update({ startPage: Math.max(0, Math.min(9999, Number(e.target.value) || 0)) });
+  });
+  $("assist").addEventListener("change", function (e) { update({ assist: e.target.checked }); });
+  $("pattern-opacity").addEventListener("input", function (e) {
+    update({ patternOpacity: Number(e.target.value) / 100 });
+  });
+  $("bg-image-fade").addEventListener("input", function (e) {
+    update({ bgImageFade: Number(e.target.value) / 100 });
+  });
+  $("bg-image-file").addEventListener("change", function (e) {
+    var file = e.target.files && e.target.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      setBgImageFromDataUrl(reader.result, file.name);
+      setNotice("背景画像を設定したヤンス。薄さはスライダーで調整できるヤンス。");
+    };
+    reader.onerror = function () {
+      setNotice("その画像は読み込めなかったヤンス。別の画像を試してほしいヤンス。");
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
+  });
+  $("bg-image-remove").addEventListener("click", function () {
+    bgImage = null; bgImageDataUrl = ""; bgImageName = "";
+    syncBgImageUI(); scheduleRender();
+  });
+
+  $("clear-btn").addEventListener("click", function () {
+    $("clear-confirm").hidden = false;
+    $("autosave-hint").hidden = true;
+  });
+  $("clear-no").addEventListener("click", function () {
+    $("clear-confirm").hidden = true;
+    $("autosave-hint").hidden = false;
+  });
+  $("clear-yes").addEventListener("click", function () {
+    pageIndex = 0;
+    $("body-text").value = "";
+    $("clear-confirm").hidden = true;
+    $("autosave-hint").hidden = false;
+    update({ text: "" });
+    setNotice("本文を全部消したヤンス。");
+  });
+
+  $("generate").addEventListener("click", function () {
+    pageIndex = 0;
+    scheduleRender();
+    $("preview").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  $("prev-page").addEventListener("click", function () {
+    pageIndex = Math.max(0, pageIndex - 1); scheduleRender();
+  });
+  $("next-page").addEventListener("click", function () {
+    pageIndex = pageIndex + 1; scheduleRender();
+  });
+  $("save-one").addEventListener("click", function () { savePages([pageIndex]); });
+  $("save-all").addEventListener("click", function () {
+    savePages(layout.pages.map(function (_, i) { return i; }));
+  });
+
+  syncControls();
+  if (bgImageDataUrl) setBgImageFromDataUrl(bgImageDataUrl, bgImageName);
+  renderPreview();
+}
+init();
+</script>
+</body>
+</html>
