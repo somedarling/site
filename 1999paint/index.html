@@ -19,15 +19,15 @@
   --sel-text:#d9f2ea; --shadow:rgba(20,90,60,.28); --shadow-soft:rgba(20,90,60,.10);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;padding:0}
+html,body{margin:0;padding:0;height:100%}
 body{
   background:var(--bg-grad); color:var(--cream);
   font-family:"M PLUS Rounded 1c","Hiragino Maru Gothic ProN","Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif;
-  min-height:100dvh;
+  height:100dvh;display:flex;flex-direction:column;overflow:hidden;
 }
 button{font-family:inherit;cursor:pointer}
 .topbar{
-  position:sticky;top:0;z-index:30;display:flex;gap:8px;align-items:center;
+  flex:none;z-index:30;display:flex;gap:8px;align-items:center;
   padding:10px 12px;background:var(--top-grad);
   border-bottom:2px solid var(--line);
 }
@@ -40,18 +40,30 @@ button{font-family:inherit;cursor:pointer}
 .pill:disabled{opacity:.35;cursor:default}
 .pill.solid{background:var(--choc);color:var(--sel-text);border-color:var(--choc)}
 .pill.danger{border-color:#c96f5a;color:#9c3a2a}
-main{display:flex;gap:0;align-items:flex-start}
-.stage{flex:1;min-width:0;padding:14px;position:sticky;top:62px}
+main{flex:1;min-height:0;display:flex;gap:0;align-items:stretch}
+.stage{
+  flex:1;min-width:0;min-height:0;padding:14px;
+  display:flex;flex-direction:column;overflow:hidden;
+}
 .canvas-toolbar{
-  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;
   width:100%;max-width:980px;margin:0 auto 8px;
 }
 .canvas-toolbar .spacer{flex:1}
-.adjust-pop{width:100%;max-width:980px;margin:0 auto 8px}
+.adjust-pop{
+  flex:0 1 auto;min-height:0;max-height:58%;overflow-y:auto;overscroll-behavior:contain;
+  width:100%;max-width:980px;margin:0 auto 8px;
+}
 .adjust-pop .sliderrow label{min-width:7.5em}
 .chip:disabled{opacity:.35;cursor:default}
+.canvas-area{
+  flex:1;min-height:0;width:100%;max-width:980px;margin:0 auto;
+  display:grid;place-items:center;container-type:size;
+}
 .canvas-wrap{
-  position:relative;width:100%;max-width:980px;margin:0 auto;
+  --ar:4 / 3;--arn:1.3333;
+  position:relative;width:100%;max-width:980px;aspect-ratio:var(--ar);
+  width:min(980px,100cqw,calc(100cqh * var(--arn)));
   border:3px solid var(--mint-deep);border-radius:18px;overflow:hidden;
   background:#1c100c;touch-action:none;user-select:none;-webkit-user-select:none;
   box-shadow:0 10px 30px var(--shadow);
@@ -59,12 +71,18 @@ main{display:flex;gap:0;align-items:flex-start}
 .canvas-wrap canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .canvas-wrap canvas:first-child{position:relative}
 #photo-preview{position:absolute;display:none;cursor:move;touch-action:none;outline:2px dashed var(--mint);outline-offset:2px}
-.hint{max-width:980px;margin:10px auto 0;color:var(--sub);font-size:.85rem;line-height:1.6}
+.hint{flex:none;width:100%;max-width:980px;margin:10px auto 0;color:var(--sub);font-size:.85rem;line-height:1.6}
+body.adjust-open .hint{display:none}
 #status{color:var(--mint-soft);font-weight:700}
 .panel{
-  width:380px;flex:none;padding:14px 14px calc(20px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+  width:380px;flex:none;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:var(--mint-deep) transparent;
+  padding:14px 14px calc(20px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
   display:flex;flex-direction:column;gap:14px;
 }
+.panel::-webkit-scrollbar{width:8px}
+.panel::-webkit-scrollbar-thumb{background:var(--line);border-radius:999px}
+.panel>*{flex:none}
 .card{background:var(--panel);border:2px solid var(--line);border-radius:18px;padding:14px;box-shadow:0 4px 14px var(--shadow-soft)}
 .card h2{margin:0 0 10px;font-size:1rem;color:var(--mint-soft);letter-spacing:.02em}
 .card p.note{margin:8px 0 0;color:var(--sub);font-size:.8rem;line-height:1.65}
@@ -75,6 +93,8 @@ main{display:flex;gap:0;align-items:flex-start}
 }
 .chip.on{background:var(--choc);border-color:var(--choc);color:var(--sel-text)}
 .chip.wide{flex:1}
+.chip.danger{border-color:#c96f5a;color:#9c3a2a;background:#fff5f2}
+.chip.danger.armed{background:#9c3a2a;border-color:#9c3a2a;color:#fff}
 .pengrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .penbtn{
   border:2px solid var(--btn-line);background:var(--card);color:var(--cream);
@@ -121,12 +141,22 @@ input[type=color]{width:100%;height:48px;border:2px solid var(--line);border-rad
 [hidden]{display:none!important}
 @media (max-width:900px){
   main{flex-direction:column}
-  .stage{position:static;width:100%;padding:10px 10px 4px}
-  .panel{width:100%;padding:10px 10px calc(24px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+  .stage{flex:0 0 clamp(300px,min(62dvh,calc(75vw + 135px)),680px);width:100%;padding:10px 10px 6px}
+  .panel{flex:1;width:100%;padding:10px 10px calc(24px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
   .topbar{flex-wrap:wrap}
   .topbar .pill{padding:8px 11px;font-size:.88rem}
   .canvas-toolbar .pill{padding:8px 11px;font-size:.85rem}
+  .adjust-pop{max-height:46%}
+  body.adjust-open .stage{flex-basis:clamp(360px,78dvh,760px)}
   #transforms .chip{flex:1 1 42%}
+}
+@media (max-height:540px) and (min-width:640px){
+  main{flex-direction:row}
+  .stage{flex:1;width:auto;padding:8px 10px}
+  .panel{flex:none;width:330px;padding:10px 10px calc(16px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+  .topbar{padding:6px 10px}
+  .hint{display:none}
+  .adjust-pop{max-height:62%}
 }
 </style>
 </head>
@@ -172,14 +202,16 @@ input[type=color]{width:100%;height:48px;border:2px solid var(--line);border-rad
       </div>
       <p class="note">スライダーを動かすとその場でプレビューするよ。「この色にする」で確定してPNGにも入るよ。「背景も変える」がオフだと、紙／背景の色はそのままで、描いたものだけ変わるよ。反転・回転はレイヤー・写真・スタンプ全部に効いて、「もどす」の履歴はリセットされるよ。色の確定は「もどす」で戻せるよ。</p>
     </section>
-    <div class="canvas-wrap" id="wrap">
-      <canvas id="paper" width="1280" height="960"></canvas>
-      <canvas id="shita" width="1280" height="960"></canvas>
-      <canvas id="ue" width="1280" height="960"></canvas>
-      <img id="photo-preview" alt="">
+    <div class="canvas-area">
+      <div class="canvas-wrap" id="wrap">
+        <canvas id="paper" width="1280" height="960"></canvas>
+        <canvas id="shita" width="1280" height="960"></canvas>
+        <canvas id="ue" width="1280" height="960"></canvas>
+        <img id="photo-preview" alt="">
+      </div>
     </div>
     <p class="hint"><span id="status" role="status" aria-live="polite"></span>
-    ペン・スタンプ・文字・写真は右（スマホでは下）のパネルから選んでね。キャンバスを2本指でタップすると「もどす」になるよ。描いたものは自動保存されるよ。</p>
+    ペン・スタンプ・文字・写真は右（スマホでは下）のパネルから選んでね。パネルはその中だけスクロールできて、キャンバスはいつも見えるよ。キャンバスを2本指でタップすると「もどす」になるよ。描いたものは自動保存されるよ。</p>
   </section>
 
   <aside class="panel">
@@ -234,7 +266,10 @@ input[type=color]{width:100%;height:48px;border:2px solid var(--line);border-rad
         <button class="chip wide on" data-layer="ue" type="button">うえ</button>
         <button class="chip wide" data-layer="shita" type="button">した</button>
       </div>
-      <p class="note">「うえ」が線画、「した」が色ぬり。色ぬりは線の下に入るよ。紙は下の「紙／背景」から変えられるよ。</p>
+      <div class="btnrow" style="margin-top:8px">
+        <button class="chip wide danger" id="clear-layer" type="button">「うえ」だけ全消し</button>
+      </div>
+      <p class="note">「うえ」が線画、「した」が色ぬり。色ぬりは線の下に入るよ。紙は下の「紙／背景」から変えられるよ。「だけ全消し」は今選んでいるレイヤーだけ消えて、もう一方は残るよ（「もどす」で戻せるよ）。</p>
     </section>
 
     <section class="card">
@@ -316,6 +351,10 @@ const state={
   adjustBg:true,paperAdjust:{hue:0,sat:1,bri:1}
 };
 const layerCtx=()=>state.layer==='ue'?uctx:sctx;
+function syncCanvasRatio(){
+  wrap.style.setProperty('--ar',W+' / '+H);
+  wrap.style.setProperty('--arn',String(W/H));
+}
 function status(msg){$('status').textContent=msg?msg+'　':'';}
 function cloneCanvas(c){const n=document.createElement('canvas');n.width=c.width;n.height=c.height;n.getContext('2d').drawImage(c,0,0);return n;}
 function hexRgb(hex){const n=parseInt(hex.slice(1),16);return[n>>16&255,n>>8&255,n&255];}
@@ -3966,7 +4005,6 @@ const PAPERS=[
   {id:'choco',name:'チョコ',sw:'#4a2c1e'},
   {id:'yume-grad',name:'ゆめかわグラデ',sw:'linear-gradient(135deg,#ffd7f2,#b8e6ff)'},
   {id:'purple-grad',name:'むらさきグラデ',sw:'linear-gradient(135deg,#c9a8ff,#7a4fd0)'},
-  {id:'mint-grad',name:'ミントグラデ',sw:'linear-gradient(135deg,#bde5dd,#35c48d)'},
   {id:'sunset',name:'ゆうやけ',sw:'linear-gradient(180deg,#ffd98a,#ff8fa8)'},
   {id:'orange-grad',name:'オレンジグラデ',sw:'linear-gradient(135deg,#ffe3a8,#ff9a5c)'},
   {id:'niji-pastel',name:'にじパステル',sw:'linear-gradient(90deg,#ffc2d4,#fff3b0,#b8f1cc,#a8d8ff,#d8b8ff)'},
@@ -4076,7 +4114,6 @@ function drawPaperContent(ctx){
   const grads={
     'yume-grad':['#ffd7f2','#d8c8ff','#b8e6ff'],
     'purple-grad':['#d8c2ff','#9a6fe0','#5b2ea6'],
-    'mint-grad':['#e6f5f0','#85e1c4','#2fae8d'],
     'sunset':['#ffe9a8','#ffb37a','#ff8fa8','#c86dd7'],
     'orange-grad':['#fff0c2','#ffc27a','#ff8a4c'],
     'niji-pastel':['#ffc2d4','#fff3b0','#b8f1cc','#a8d8ff','#d8b8ff'],
@@ -4146,7 +4183,7 @@ function drawPaper(){
 }
 function setSize(w,h){
   const ue=cloneCanvas(ueC),sh=cloneCanvas(shitaC);
-  W=w;H=h;
+  W=w;H=h;syncCanvasRatio();
   [paperC,shitaC,ueC].forEach(c=>{c.width=w;c.height=h;});
   uctx.drawImage(ue,0,0);sctx.drawImage(sh,0,0);
   drawPaper();
@@ -4194,7 +4231,9 @@ function penPreviewSVG(id){
     inner='<path d="'+path+'" fill="none" stroke="'+mint+'" stroke-width="11" stroke-linecap="round" opacity=".38"/>'
       +'<path d="M34 18 Q 46 20 58 16" fill="none" stroke="'+mint+'" stroke-width="11" stroke-linecap="round" opacity=".38"/>';
   }else if(id==='crayon'){
-    inner='<path d="'+path+'" fill="none" stroke="'+mint+'" stroke-width="7" stroke-linecap="round" stroke-dasharray="1 4" opacity=".85"/>';
+    inner='<path d="'+path+'" fill="none" stroke="'+mint+'" stroke-width="7" stroke-linecap="round" stroke-dasharray="1 3.5" opacity=".5"/>'
+      +'<path d="'+path+'" fill="none" stroke="'+mint+'" stroke-width="5" stroke-linecap="round" stroke-dasharray="1 4.5" stroke-dashoffset="2" opacity=".85" transform="translate(0,-1.6)"/>'
+      +'<path d="'+path+'" fill="none" stroke="'+mint+'" stroke-width="5" stroke-linecap="round" stroke-dasharray="1 5" stroke-dashoffset="4" opacity=".7" transform="translate(0,1.8)"/>';
   }else{
     inner='<path d="'+path+'" fill="none" stroke="'+mint+'" stroke-width="7" stroke-linecap="round" opacity="'+(id==='semi'?.45:1)+'"/>';
   }
@@ -4398,6 +4437,7 @@ function buildStamps(){
 $('adjust-toggle').addEventListener('click',()=>{
   const pop=$('adjust-pop'),open=pop.hidden;
   pop.hidden=!open;
+  document.body.classList.toggle('adjust-open',open);
   $('adjust-toggle').setAttribute('aria-expanded',String(open));
 });
 function currentAdjust(){
@@ -4497,6 +4537,7 @@ document.querySelectorAll('#tools .chip').forEach(b=>b.addEventListener('click',
 document.querySelectorAll('#layers .chip').forEach(b=>b.addEventListener('click',()=>{
   state.layer=b.dataset.layer;
   document.querySelectorAll('#layers .chip').forEach(x=>x.classList.toggle('on',x===b));
+  resetClearLayer();
   status('「'+(state.layer==='ue'?'うえ':'した')+'」に描くよ');
 }));
 document.querySelectorAll('#stabilizer .chip').forEach(b=>b.addEventListener('click',()=>{
@@ -4682,7 +4723,7 @@ function makePasses(){
          alpha:pen==='glossy-semi'?0.65:0.9,ox:-size*0.2,oy:-size*0.28});
       break;
     case 'crayon':
-      add(size,{type:'crayon',step:Math.max(2.5,Math.min(4,size*0.3))});
+      add(size,{type:'crayon',step:crayonSpacing()});
       break;
     case 'semi':
       add(size,{alpha:0.45});
@@ -4705,18 +4746,168 @@ function makePasses(){
     return spec;
   });
 }
-function crayonCluster(ctx,cx,cy,col){
-  const size=state.size;
-  ctx.save();ctx.fillStyle=col;
-  for(let j=0;j<7;j++){
-    const ang=Math.random()*Math.PI*2,rad=Math.random()*size*0.55;
-    ctx.globalAlpha=0.25+Math.random()*0.5;
+/* クレヨンは「紙と画材」の鉛筆（graphite.js）の描画を流用する。
+   粒のハッシュ、紙目の起伏（field）、フレーク状の芯先スタンプと
+   そのキャッシュ、接触の減衰、決定的にばらつく打点間隔、最後に
+   紙目の凹凸で転写を欠けさせる tooth マスクまで、鉛筆と同じ仕組み。
+   クレヨン用に変えたのは色だけ：鉛筆の灰色の濃淡ではなく、選んだ色を
+   中心に明暗がばらつくフレークにする。太さは他のペンと同じく
+   size が線の太さになるよう、鉛筆の接触半径の式へ換算して渡す。
+   筆圧が取れるペンでは筆圧で太さと濃さが変わり、指・マウスでは一定。 */
+let crayonPressure=0.72;
+const crayonFlakeTips=new Map();
+let crayonFlakePixels=0,crayonToothPattern=null,crayonMaskCanvas=null;
+function crayonGrain(x,y,seed){
+  let h=Math.imul(x^(seed*257),0x45d9f3b)^Math.imul(y+seed,0x119de1f3);
+  h=Math.imul(h^h>>>16,0x45d9f3b);
+  return((h^h>>>16)>>>0)/4294967296;
+}
+function crayonField(x,y,scale,seed){
+  const a=Math.floor(x/scale),b=Math.floor(y/scale),fx=x/scale-a,fy=y/scale-b;
+  const upper=crayonGrain(a,b,seed)*(1-fx)+crayonGrain(a+1,b,seed)*fx;
+  const lower=crayonGrain(a,b+1,seed)*(1-fx)+crayonGrain(a+1,b+1,seed)*fx;
+  return upper*(1-fy)+lower*fy;
+}
+const CRAYON_TIP_RADII=[2,4,7,11,17,26,39,58,82];
+function crayonBucket(radius){
+  return CRAYON_TIP_RADII.find(n=>n>=radius*0.87)
+    ||CRAYON_TIP_RADII[CRAYON_TIP_RADII.length-1];
+}
+function crayonSpacing(){
+  /* 鉛筆の打点間隔（換算後の太さで計算） */
+  return Math.min(2.45,Math.max(0.54,state.size*2.6*0.045));
+}
+function crayonFlakeTip(half,variant,rgb){
+  const key=half+':'+variant+':'+rgb.join(',');
+  if(crayonFlakeTips.has(key))return crayonFlakeTips.get(key);
+  const center=half+2,tip=document.createElement('canvas');
+  tip.width=center*2;tip.height=center*2;
+  const ctx=tip.getContext('2d'),seed=variant+31;
+  const count=Math.min(1550,Math.max(23,Math.ceil(290*Math.pow(half/20,1.35))));
+  for(let j=0;j<count;j++){
+    const angle=2*Math.PI*crayonGrain(j,3,seed),
+      radial=Math.sqrt(crayonGrain(j,15,seed));
+    const x=center+half*Math.cos(angle)*radial;
+    const y=center+half*Math.sin(angle)*radial;
+    const relief=0.63*crayonField(x,y,2.5,209)+0.37*crayonField(x,y,5.3,71);
+    const edge=radial*radial;
+    if(edge>=1)continue;
+    const contact=Math.pow(1-edge,0.46);
+    const chance=(0.39+0.63*relief)*(0.24+0.87*contact);
+    if(crayonGrain(j,27,seed)>chance)continue;
+    const rim=edge>0.72;
+    const size=(rim?0.28:0.38)+(rim?0.32:0.57)*crayonGrain(j,41,seed);
+    const rotation=(crayonGrain(j,51,seed)-0.5)*2.55;
+    /* 選んだ色を中心に、紙目の起伏で明暗がばらつく */
+    const tone=0.82+0.26*relief+0.12*crayonGrain(j,60,seed);
+    const lift=(relief-0.5)*10;
+    ctx.fillStyle='rgb('+rgb.map(v=>
+      Math.max(0,Math.min(255,Math.round(v*tone+lift)))).join(',')+')';
+    ctx.globalAlpha=(0.44+0.51*contact)*(0.72+0.26*crayonGrain(j,71,seed));
     ctx.beginPath();
-    ctx.arc(cx+Math.cos(ang)*rad,cy+Math.sin(ang)*rad,
-      Math.max(0.8,size*0.14*Math.random()),0,7);
-    ctx.fill();
+    for(let k=0;k<6;k++){
+      const theta=rotation+k*Math.PI/3;
+      const length=size*(0.63+0.55*crayonGrain(j,k,seed+833));
+      const xx=x+length*Math.cos(theta),yy=y+length*0.82*Math.sin(theta);
+      if(k===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);
+    }
+    ctx.closePath();ctx.fill();
   }
+  crayonFlakeTips.set(key,tip);
+  crayonFlakePixels+=tip.width*tip.height;
+  while(crayonFlakePixels>720000||crayonFlakeTips.size>128){
+    const first=crayonFlakeTips.keys().next().value,
+      old=crayonFlakeTips.get(first);
+    crayonFlakePixels-=old.width*old.height;
+    crayonFlakeTips.delete(first);
+  }
+  return tip;
+}
+function crayonPaint(pass,x,y,first,index){
+  const p=crayonPressure;
+  /* 鉛筆の接触半径。size*2.6 を渡すと、ふだんの筆圧で
+     線の太さがだいたい size になる */
+  const radius=Math.max(0.58,
+    state.size*2.6*(0.076+0.143*Math.pow(p,0.66)))*(first?0.9:1);
+  const half=crayonBucket(radius);
+  /* グラデ色でもキャッシュが膨らまないよう、色は8刻みに丸める */
+  const rgb=currentStrokeRgb().map(v=>Math.min(255,Math.round(v/8)*8));
+  const variant=(index+(pass.phase&1))%3;
+  const tip=crayonFlakeTip(half,variant,rgb);
+  const scale=radius/half;
+  const relief=crayonField(x,y,6.1,71);
+  const contact=(0.19+0.81*Math.pow(p,0.81))*(0.87+0.13*relief);
+  const ctx=pass.ctx;
+  ctx.save();
+  ctx.globalAlpha=Math.max(0,Math.min(1,contact*1.15))*(0.95+0.05*relief);
+  ctx.drawImage(tip,x-tip.width*scale/2,y-tip.height*scale/2,
+    tip.width*scale,tip.height*scale);
   ctx.restore();
+  const r=radius+3;
+  if(!pass.bounds)pass.bounds={x0:x-r,y0:y-r,x1:x+r,y1:y+r};
+  else{
+    pass.bounds.x0=Math.min(pass.bounds.x0,x-r);
+    pass.bounds.y0=Math.min(pass.bounds.y0,y-r);
+    pass.bounds.x1=Math.max(pass.bounds.x1,x+r);
+    pass.bounds.y1=Math.max(pass.bounds.y1,y+r);
+  }
+}
+function crayonDot(pass,pt){
+  pass.phase=Math.round(pt.x*23+pt.y*47);
+  pass.index=0;pass.bounds=null;
+  crayonPaint(pass,pt.x,pt.y,true,pass.index++);
+  pass.carry=crayonSpacing()*(0.69+0.62*crayonGrain(0,pass.phase,137));
+}
+function crayonExtend(pass,a,b){
+  const d=Math.hypot(b.x-a.x,b.y-a.y);
+  if(pass.phase===undefined){crayonDot(pass,a);if(d===0)return;}
+  const spacing=crayonSpacing();
+  let distance=pass.carry||0;
+  while(distance<=d){
+    const t=d?distance/d:1,index=pass.index++;
+    crayonPaint(pass,a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,false,index);
+    /* 鉛筆と同じく、間隔を決定的にばらつかせて縞を避ける */
+    distance+=spacing*(0.69+0.62*crayonGrain(index,pass.phase,137));
+  }
+  pass.carry=distance-d;
+}
+function crayonTooth(ctx){
+  if(crayonToothPattern)return crayonToothPattern;
+  const side=160,tile=document.createElement('canvas');
+  tile.width=tile.height=side;
+  const mask=tile.getContext('2d'),pixels=mask.createImageData(side,side);
+  for(let y=0,i=0;y<side;y++)for(let x=0;x<side;x++,i++){
+    const fibre=0.58*crayonGrain(x,y,619)
+      +0.29*crayonField(x,y,2.4,234)+0.13*crayonField(x,y,5.2,781);
+    const contact=Math.max(0,Math.min(1,(fibre-0.19)*1.62));
+    pixels.data[i*4+3]=Math.round(255*(0.62+0.37*contact));
+  }
+  mask.putImageData(pixels,0,0);
+  crayonToothPattern=ctx.createPattern(tile,'repeat');
+  return crayonToothPattern;
+}
+/* 鉛筆の転写と同じく、1画ぶんを紙目の凹凸で欠けさせてから重ねる。
+   同じ画で何度なぞっても紙目の出方は同じで、次の画で凹みが埋まる。 */
+function drawCrayonPass(ctx,pass){
+  if(!pass.bounds)return;
+  if(!crayonMaskCanvas)crayonMaskCanvas=document.createElement('canvas');
+  const c=crayonMaskCanvas;
+  if(c.width!==W||c.height!==H){c.width=W;c.height=H;}
+  const x=Math.max(0,Math.floor(pass.bounds.x0)),
+    y=Math.max(0,Math.floor(pass.bounds.y0));
+  const w=Math.min(W,Math.ceil(pass.bounds.x1))-x,
+    h=Math.min(H,Math.ceil(pass.bounds.y1))-y;
+  if(w<=0||h<=0)return;
+  const mctx=c.getContext('2d');
+  mctx.save();
+  mctx.globalCompositeOperation='source-over';mctx.globalAlpha=1;
+  mctx.clearRect(x,y,w,h);
+  mctx.drawImage(pass.canvas,x,y,w,h,x,y,w,h);
+  mctx.globalCompositeOperation='destination-in';
+  mctx.fillStyle=crayonTooth(mctx);
+  mctx.fillRect(x,y,w,h);
+  mctx.restore();
+  ctx.drawImage(c,x,y,w,h,x,y,w,h);
 }
 function passColor(pass){
   if(pass.colorFn)return pass.colorFn();
@@ -4732,7 +4923,7 @@ function drawPassDot(pass,pt){
     ctx.restore();return;
   }
   const col=passColor(pass);
-  if(pass.type==='crayon'){crayonCluster(pass.ctx,pt.x,pt.y,col);return;}
+  if(pass.type==='crayon'){crayonDot(pass,pt);return;}
   const ctx=pass.ctx;
   ctx.save();
   ctx.fillStyle=col;ctx.globalAlpha=1;
@@ -4759,15 +4950,7 @@ function drawPassSegment(pass,a,b){
     ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
     ctx.restore();return;
   }
-  if(pass.type==='crayon'){
-    const dist=Math.hypot(b.x-a.x,b.y-a.y);
-    const steps=Math.max(1,Math.round(dist/3));
-    for(let i=0;i<=steps;i++){
-      const t=i/steps;
-      crayonCluster(pass.ctx,a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,col);
-    }
-    return;
-  }
+  if(pass.type==='crayon'){crayonExtend(pass,a,b);return;}
   if(pass.type==='sparkle'){
     const dist=Math.hypot(b.x-a.x,b.y-a.y);
     if(Math.random()>Math.min(0.9,dist/16))return;
@@ -4814,7 +4997,8 @@ function compositeStroke(){
   for(const pass of strokePasses){
     ctx.globalAlpha=pass.alpha;
     ctx.globalCompositeOperation=pass.composite;
-    ctx.drawImage(pass.canvas,0,0);
+    if(pass.type==='crayon')drawCrayonPass(ctx,pass);
+    else ctx.drawImage(pass.canvas,0,0);
   }
   ctx.restore();
 }
@@ -5079,6 +5263,8 @@ wrap.addEventListener('pointerdown',e=>{
   drawing=true;activePointer=e.pointerId;
   wrap.setPointerCapture(e.pointerId);
   lastPt=pt;smoothPt=pt;strokeDist=0;decorAcc=0;
+  crayonPressure=(e.pointerType==='pen'&&e.pressure>0)
+    ?Math.max(0.05,Math.min(1,e.pressure)):0.72;
   hueBase=(hueBase+47)%360;
   if(state.mode==='face'){faceSnapshot=compositeCanvas();mosaicAt(pt);}
   else if(state.mode==='decor')decorAt(pt);
@@ -5100,6 +5286,8 @@ wrap.addEventListener('pointermove',e=>{
     ?e.getCoalescedEvents():[e];
   for(const ev of events){
     const raw=toCanvas(ev);
+    if(ev.pointerType==='pen'&&ev.pressure>0)
+      crayonPressure+=(Math.max(0.05,Math.min(1,ev.pressure))-crayonPressure)*0.5;
     const k=1-state.stab*0.85;
     smoothPt={x:smoothPt.x+(raw.x-smoothPt.x)*k,y:smoothPt.y+(raw.y-smoothPt.y)*k};
     const dist=Math.hypot(smoothPt.x-lastPt.x,smoothPt.y-lastPt.y);
@@ -5226,7 +5414,7 @@ function transform(kind){
     ctx.drawImage(src,0,0);
     ctx.restore();
   };
-  W=nw;H=nh;
+  W=nw;H=nh;syncCanvasRatio();
   draw(uctx,ue);draw(sctx,sh);
   drawPaper();
   undoStack=[];redoStack=[];historyUI();
@@ -5247,6 +5435,29 @@ $('clear').addEventListener('click',()=>{
   pushHistory();
   uctx.clearRect(0,0,W,H);sctx.clearRect(0,0,W,H);
   scheduleSave();status('全部消したよ');
+});
+/* 今選んでいるレイヤーだけを消す。もう一方と紙は残る。 */
+let clearLayerArmed=false,clearLayerTimer=null;
+function layerLabel(){return state.layer==='ue'?'うえ':'した';}
+function resetClearLayer(){
+  clearLayerArmed=false;clearTimeout(clearLayerTimer);
+  const b=$('clear-layer');
+  if(b){b.classList.remove('armed');b.textContent='「'+layerLabel()+'」だけ全消し';}
+}
+$('clear-layer').addEventListener('click',()=>{
+  const label=layerLabel();
+  if(!clearLayerArmed){
+    clearLayerArmed=true;
+    $('clear-layer').classList.add('armed');
+    $('clear-layer').textContent='ほんとに「'+label+'」だけ消す？';
+    status('もう一度押すと「'+label+'」だけ消えるよ（もどすで戻せるよ）');
+    clearLayerTimer=setTimeout(resetClearLayer,3500);
+    return;
+  }
+  resetClearLayer();
+  pushHistory();
+  layerCtx().clearRect(0,0,W,H);
+  scheduleSave();status('「'+label+'」だけ消したよ');
 });
 
 /* ---------- export ---------- */
@@ -5319,7 +5530,8 @@ async function restore(){
       'argyle-pink':'argyle-pinkmint','argyle-mint-old':'argyle-mint',
       'argyle-blue':'argyle-mint','argyle-purple':'argyle-mint',
       'argyle-chocomint':'argyle-pinkmint','argyle-bluepurple':'argyle-mint',
-      'hearts':'linen','stars':'drawing1','drawing':'drawing1'};
+      'hearts':'linen','stars':'drawing1','drawing':'drawing1',
+      'mint-grad':'mint'};
     const savedPaper=paperMigration[data.paper]||data.paper;
     state.paper=PAPERS.some(p=>p.id===savedPaper)?savedPaper:'starry';
     state.gradDir=data.gradDir||'diag';
