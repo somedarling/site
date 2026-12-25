@@ -133,7 +133,6 @@ input[type=color]{width:100%;height:48px;border:2px solid var(--line);border-rad
 <body>
 <header class="topbar">
   <span class="spacer"></span>
-  <button class="pill" id="save-html" type="button" title="このアプリをHTMLファイル1つで保存する">↓ HTML保存</button>
   <button class="pill danger" id="clear" type="button">全消し</button>
   <button class="pill solid" id="export" type="button">↓ PNG書き出し</button>
 </header>
@@ -304,15 +303,6 @@ input[type=color]{width:100%;height:48px;border:2px solid var(--line);border-rad
 </main>
 <script id="app-script">
 'use strict';
-/* 単体HTML保存用に、生成UIで画面を作り替える前の状態を控えておく。
-   埋め込み先の環境が差し込んだ要素は持ち出さない。 */
-const PRISTINE_HTML=(()=>{
-  const root=document.documentElement.cloneNode(true);
-  root.querySelectorAll('script,style,link,iframe').forEach(el=>{
-    if(el.id!=='app-script'&&el.id!=='app-style'&&el.id!=='app-icon')el.remove();
-  });
-  return '<!DOCTYPE html>\n'+root.outerHTML;
-})();
 const $=id=>document.getElementById(id);
 const wrap=$('wrap'),paperC=$('paper'),shitaC=$('shita'),ueC=$('ue');
 const pctx=paperC.getContext('2d'),sctx=shitaC.getContext('2d'),uctx=ueC.getContext('2d');
@@ -5275,22 +5265,6 @@ $('export').addEventListener('click',async()=>{
   document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(a.href),4000);
   status('PNGを書き出したよ');
-});
-
-/* ---------- 単体HTML保存 ---------- */
-$('save-html').addEventListener('click',async()=>{
-  const blob=new Blob([PRISTINE_HTML],{type:'text/html;charset=utf-8'});
-  const name='1999Paint.html';
-  const file=new File([blob],name,{type:'text/html'});
-  if(navigator.canShare&&navigator.canShare({files:[file]})){
-    try{await navigator.share({files:[file],title:name});status('単体HTMLを書き出したよ');return;}
-    catch(err){if(err&&err.name==='AbortError')return;}
-  }
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(blob);a.download=name;
-  document.body.appendChild(a);a.click();a.remove();
-  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
-  status('単体HTMLを書き出したよ');
 });
 
 /* ---------- autosave (IndexedDB, same approach as 紙と画材) ---------- */
