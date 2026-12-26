@@ -27,7 +27,8 @@
  const pointers=new Map(), controls=['paper-preset','paper-color','grain','grain-size','grain-impact'];
  const tapDuration=300, tapTravel=10, palmDelay=650;
  const brushDefaults={pencil:14,marker:38,ink:4,simple:10,crayon:27,water:58,'water-pen':48,blur:34,smudge:34,eraser:36};
- let toolSizes={...brushDefaults},simpleOpacity=100,penTapers={};
+ let toolSizes={...brushDefaults},simpleOpacity=100,penTapers={},rubStrength={blur:90,smudge:90};
+ const isRubTool=name=>Object.hasOwn(rubStrength,name);
  const blendLabels={normal:'普通',multiply:'乗算',overlay:'オーバーレイ',glow:'発光'};
  let thumbnailTimer;
  const status=value=>{$('status').textContent=value;};
@@ -242,9 +243,15 @@
   for(const id of ['wet','pigment','pencil-pressure','marker-mix','water-mix'])$(id+'-value').textContent=$(id).value+'%';
   const penWidth=toolSizes.ink;
   $('ink-nib').value=[2,4,6].includes(penWidth)?String(penWidth):'custom';
+  const strength=isRubTool(tool)?rubStrength[tool]:Number($('opacity').value);
+  $('rub-quick-control').hidden=!isRubTool(tool);
+  if(isRubTool(tool)){
+   for(const id of ['rub-strength','rub-quick']){
+    $(id).value=strength;$(id+'-value').value=strength+'%';
+   }
+  }
   $('size-value').textContent=$('size').value+' px';$('opacity-value').textContent=$('opacity').value+'%';
-  $('opacity-control').hidden=tool==='simple';
-  $('opacity-label').textContent=['blur','smudge'].includes(tool)?'強さ':'濃さ';
+  $('opacity-control').hidden=tool==='simple'||isRubTool(tool);
   $('simple-opacity').hidden=tool!=='simple';
   for(const key of ['in','out']){
    const value=penTapers[tool]?.[key]??0;
@@ -301,7 +308,7 @@
     blend.textContent=describeParts(layer.parts);
    }else blend.textContent=[blendLabels[layer.blend],layer.clipped?'クリップ':'',layer.alphaLock?'ロック':''].filter(Boolean).join(' · ');
    button.type='button';button.append(thumb,name,blend);button.setAttribute('aria-pressed',String(drawing.active===i));
-   button.onclick=()=>{if(drawing.active!==i)dryMedia();drawing.active=i;layersUI();changed();};
+   button.onclick=()=>{if(drawing.active!==i){cancelSelectionMove();dryMedia();}drawing.active=i;layersUI();changed();};
    const visibility=document.createElement('button');
    visibility.type='button';visibility.className='layer-visibility';
    visibility.setAttribute('aria-label',layer.name+'の表示');
@@ -350,7 +357,7 @@
  }
  function fit(){camera={x:0,y:0,zoom:1,angle:0};view();}
  function projectUI(){
-  discardGradientPaint();
+  cancelSelectionMove();discardGradientPaint();
   $('dimensions').textContent=drawing.width+' × '+drawing.height+' px · '+dpi+' dpi';
   paperUI();layersUI();paletteUI();toolUI();historyUI();fit();redrawSelection();
  }
@@ -393,12 +400,12 @@
   historyUI();scheduleWet();
  }
  function brushSettings(){
-  return {tool,color,size:Number($('size').value),opacity:(tool==='simple'?simpleOpacity:Number($('opacity').value))/100,
+  return {tool,color,size:Number($('size').value),opacity:(tool==='simple'?simpleOpacity:(rubStrength[tool]??Number($('opacity').value)))/100,
    taperIn:penTapers[tool]?.in??0,taperOut:penTapers[tool]?.out??0,
    mixStrength:Number($(tool==='marker'?'marker-mix':'water-mix').value),
    hardness:$('hardness').value,pencilTip:$('pencil-tip').value,nib:$('nib').value,wet:Number($('wet').value),pigment:Number($('pigment').value),waterPaint:$('water-paint').value};
  }
- const onDrawingSurface=event=>event.target?.nodeType&&stage.contains(event.target)&&!event.target.closest?.('.view-tools');
+ const onDrawingSurface=event=>event.target?.nodeType&&stage.contains(event.target)&&!event.target.closest?.('.view-tools,.gradient-actions');
  function blockDrawingDefault(event){if(onDrawingSurface(event))event.preventDefault();}
  for(const type of ['contextmenu','selectstart','dragstart','touchstart','touchmove','gesturestart','gesturechange','gestureend']){
   stage.addEventListener(type,blockDrawingDefault,{passive:false});
@@ -454,12 +461,13 @@
   $('pick-preview-hex').style.borderBottom=swatch?'3px solid '+swatch:'';
   preview.hidden=false;return swatch;
  }
- let selecting=false,clipboard=null;
+ let selecting=false,clipboard=null,selectionMove=null;
  const outline=$('selection-outline');
  function redrawSelection(){
   if(outline.width!==drawing.width)outline.width=drawing.width;
   if(outline.height!==drawing.height)outline.height=drawing.height;
   Selection.outline(outline,drawing.selection);
+  $('select-move').disabled=!drawing.selection;
  }
  function previewSelection(points,kind){
   const ctx=outline.getContext('2d');
@@ -484,6 +492,7 @@
   if(cursor?.selection)redrawSelection();
  }
  function setSelecting(active){
+  cancelSelectionMove();
   if(selecting===active)return;
   if(cursor?.selection)resetInput(false);
   selecting=active;
@@ -495,6 +504,60 @@
  $('selection-toggle').onclick=()=>{
   if(drawing.stroke||busy)return;
   setSelecting(!selecting);
+ };
+ $('select-move').onclick=()=>{
+  if(!drawing.selection||drawing.stroke||busy)return;
+  const layer=drawing.layers[drawing.active];
+  if(layer.parts||layer.alphaLock||!layer.visible||!layer.image){
+   status('描画のある表示中のレイヤーを選び、透明度ロックを解除してください。');return;
+  }
+  discardGradientPaint();setSelecting(false);dryMedia();
+  if(pan)$('pan').click();
+  picking=false;$('pick').setAttribute('aria-pressed','false');
+  const {width,height,selection}=drawing;
+  const border=S.canvas(width,height);
+  border.getContext('2d').drawImage(outline,0,0);
+  selectionMove={
+   x:0,y:0,frame:0,border,
+   background:Selection.maskImage(layer.image,selection,true),
+   foreground:Selection.maskImage(layer.image,selection),
+   image:S.layerCanvas(width,height)
+  };
+  $('selection-move-actions').hidden=false;$('selection-move-apply').disabled=true;
+  status('キャンバスをドラッグして移動し、適用を押してください。');
+ };
+ function cancelSelectionMove(){
+  if(!selectionMove)return;
+  cancelAnimationFrame(selectionMove.frame);
+  selectionMove=null;
+  if(cursor?.moveSelection)cursor=null;
+  $('selection-move-actions').hidden=true;
+  drawing.paint();redrawSelection();
+ }
+ function previewSelectionMove(point){
+  const edit=selectionMove,{start,x,y}=cursor.moveSelection;
+  edit.x=x+Math.round(point.x-start.x);edit.y=y+Math.round(point.y-start.y);
+  $('selection-move-apply').disabled=!edit.x&&!edit.y;
+  if(edit.frame)return;
+  edit.frame=requestAnimationFrame(()=>{
+   edit.frame=0;
+   const {width,height}=drawing,ctx=edit.image.getContext('2d');
+   ctx.clearRect(0,0,width,height);
+   ctx.drawImage(edit.background,0,0);ctx.drawImage(edit.foreground,edit.x,edit.y);
+   const layers=drawing.layers.map((layer,index)=>index===drawing.active?{...layer,image:edit.image}:layer);
+   drawing.compose(drawing.art.getContext('2d'),{x:0,y:0,r:width,b:height},drawing.showPaper,drawing.compositionLayers(layers));
+   const border=outline.getContext('2d');
+   border.clearRect(0,0,width,height);border.drawImage(edit.border,edit.x,edit.y);
+  });
+ }
+ $('selection-move-cancel').onclick=()=>{cancelSelectionMove();status('移動をキャンセルしました。');};
+ $('selection-move-apply').onclick=()=>{
+  if(!selectionMove||cursor?.moveSelection)return;
+  const {x,y}=selectionMove;
+  if(!x&&!y)return;
+  if(layerAction(()=>drawing.transformSelection({x:0,y:0},{x,y,scale:1,angle:0},false))){
+   redrawSelection();status('選択した絵を移動しました。');
+  }
  };
  $('selection-kind').onchange=()=>{
   const colorMode=['flood','range'].includes($('selection-kind').value);
@@ -588,6 +651,12 @@
   if(picking&&inside(point)){
    cursor={id,type,pick:true};samplePick(event);return;
   }
+  if(selectionMove&&!pan){
+   if(inside(point)){
+    const {x,y}=selectionMove;cursor={id,type,moveSelection:{start:point,x,y}};
+   }
+   return;
+  }
   if(gradientPaint&&!pan&&inside(point)){cursor={id,type,gradientStart:point};return;}
   if(selecting&&!pan&&inside(point)){
    cursor={id,type,selection:{kind:$('selection-kind').value,points:[point]}};
@@ -640,6 +709,7 @@
    }
    if(cursor.pending&&!cancelled)startBrush(cursor.id,cursor.type,cursor.point,cursor.settings);
    endPickPreview();
+   if(cursor.moveSelection)previewSelectionMove(cancelled?cursor.moveSelection.start:toPaper(event));
    if(cursor.gradientStart&&!cancelled)previewGradient(cursor.gradientStart,toPaper(event));
    if(cursor.selection){
     try{if(cancelled)redrawSelection();else finishSelection(toPaper(event));}
@@ -699,6 +769,7 @@
    startBrush(cursor.id,cursor.type,cursor.point,cursor.settings);
    if(!cursor)return;
   }
+  if(cursor.moveSelection){previewSelectionMove(toPaper(event));return;}
   if(cursor.gradientStart){previewGradient(cursor.gradientStart,toPaper(event));return;}
   if(cursor.selection){
    const {kind,points}=cursor.selection,point=toPaper(event);
@@ -737,6 +808,7 @@
  $('pan').onclick=()=>{pan=!pan;$('pan').setAttribute('aria-pressed',String(pan));};
  function history(reverse){
   if(drawing.stroke||busy||gradientPaint||transformDialog.open||colorAdjustDialog.open)return;
+  if(selectionMove){cancelSelectionMove();return;}
   if(layerMenu.open)layerMenu.close();
   if(drawing.history(reverse)){changed();historyUI();layersUI();redrawSelection();}
  }
@@ -820,11 +892,15 @@
   paletteLibrary.activeId=paletteLibrary.sets.at(-data.sets.length).id;selectedSlot=-1;
   paletteChanged();paletteStatus(data.sets.length+'件のセットを追加しました。');
  });
- $('pick').onclick=()=>{picking=!checked($('pick'));$('pick').setAttribute('aria-pressed',String(picking));};
+ $('pick').onclick=()=>{cancelSelectionMove();picking=!checked($('pick'));$('pick').setAttribute('aria-pressed',String(picking));};
  for(const key of ['in','out'])$('taper-'+key).oninput=event=>{
   const settings=penTapers[tool]??={in:0,out:0};settings[key]=Number(event.target.value);toolUI();changed();
  };
  for(const key of ['opacity','hardness','pencil-tip','nib','wet','pigment','water-paint','pencil-pressure','touch-draw','stabilize','marker-mix','water-mix'])$(key).oninput=()=>{toolUI();changed();};
+ $('rub-strength').oninput=$('rub-quick').oninput=event=>{
+  if(!isRubTool(tool))return;
+  rubStrength[tool]=Number(event.target.value);toolUI();changed();
+ };
  function setToolSize(value){
   toolSizes[tool]=Number(value);$('size').value=value;toolUI();changed();
  }
@@ -849,7 +925,7 @@
  function layerAction(action,reveal=false){
   if(drawing.stroke||busy)return false;
   try{
-   dryMedia();action();drawing.paint();layersUI({reveal});historyUI();changed();return true;
+   cancelSelectionMove();dryMedia();action();drawing.paint();layersUI({reveal});historyUI();changed();return true;
   }catch(error){taskError(error);return false;}
  }
  function updateLayerMenu(){
@@ -1126,7 +1202,7 @@
   const layer=drawing.layers[drawing.active];
   if(layer.parts||!layer.visible){status('編集できる表示中のレイヤーを選んでください。');return;}
   if(!layer.image&&(!drawing.canAllocateRaster()||layer.alphaLock)){status('レイヤーに描画領域を確保できません。');return;}
-  dryMedia();discardGradientPaint();gradientPaint={mode,index:drawing.active};
+  cancelSelectionMove();dryMedia();discardGradientPaint();gradientPaint={mode,index:drawing.active};
   $('gradient-actions').hidden=false;$('gradient-apply').disabled=true;status('始点から終点までドラッグしてください。');
  }
  $('gradient-use-map').onclick=()=>acceptGradient('map');
@@ -1365,7 +1441,7 @@
   const p=drawing.paper.settings;
   return {format:'kami-sketch',version:1,width:drawing.width,height:drawing.height,dpi,mm:[...mm],active:drawing.active,
    paper:{...p},texture:texture?.blob||null,palette:[...activePalette().colors],
-   settings:{tool,color,size:toolSizes[tool],toolSizes:{...toolSizes},penTapers:Object.fromEntries(Object.entries(penTapers).map(([key,value])=>[key,{...value}])),opacity:Number($('opacity').value),simpleOpacity,hardness:$('hardness').value,pencilTip:$('pencil-tip').value,
+   settings:{tool,color,size:toolSizes[tool],toolSizes:{...toolSizes},penTapers:Object.fromEntries(Object.entries(penTapers).map(([key,value])=>[key,{...value}])),opacity:Number($('opacity').value),rubStrength:{...rubStrength},simpleOpacity,hardness:$('hardness').value,pencilTip:$('pencil-tip').value,
     nib:$('nib').value,wet:Number($('wet').value),pigment:Number($('pigment').value),waterPaint:$('water-paint').value,pencilPressure:Number($('pencil-pressure').value),touchDraw:$('touch-draw').checked,
     stabilize:$('stabilize').checked,markerMix:Number($('marker-mix').value),waterMix:Number($('water-mix').value)},
    layers:drawing.layers.map(saveLayer)};
@@ -1435,6 +1511,8 @@
    return [name,Math.round(cap(b.toolSizes?.[name],1,180,fallback))];
   }));
   $('size').value=toolSizes[tool];$('opacity').value=cap(b.opacity,5,100,90);
+  const legacyStrength=Number($('opacity').value);
+  rubStrength={blur:cap(b.rubStrength?.blur,5,100,legacyStrength),smudge:cap(b.rubStrength?.smudge,5,100,legacyStrength)};
   simpleOpacity=b.simpleOpacity===50?50:100;
   $('wet').value=cap(b.wet,0,100,56);$('pigment').value=cap(b.pigment,0,100,66);$('pencil-pressure').value=cap(b.pencilPressure,0,100,65);$('hardness').value=['HB','2B','4B','6B'].includes(b.hardness)?b.hardness:'2B';
   $('pencil-tip').value=b.pencilTip==='side'?'side':'point';

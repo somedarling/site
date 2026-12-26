@@ -214,7 +214,9 @@ const Sketch = (() => {
    if(!frameOnly&&layer.image){
     image=Selection.maskImage(layer.image,mask,true);
     const selected=Selection.maskImage(layer.image,mask);
-    drawTransform(image.getContext('2d'),selected,origin,values);
+    const ctx=image.getContext('2d');
+    ctx.globalCompositeOperation='source-over';
+    drawTransform(ctx,selected,origin,values);
     selected.width=0;
    }
    this.changeLayers(()=>{
