@@ -1671,5 +1671,4 @@
   catch{status('自動保存データを開けませんでした。');}
   finally{booting=false;}
  })();
- if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
 })();
