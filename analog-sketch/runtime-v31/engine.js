@@ -6,9 +6,10 @@ const Sketch = (() => {
   medium:['水彩紙・中目','#f9f3e4',43,7,72], rough:['水彩紙・粗目','#f9f0dc',52,11,83],
   washi:['和紙','#fbf7e9',29,7,74]
  };
- const modes={pencil:'鉛筆',marker:'マーカー',ink:'ミリペン',simple:'シンプルペン',crayon:'クレヨン',water:'水彩','water-pen':'水筆',eraser:'消しゴム'};
+ const modes={pencil:'鉛筆',marker:'マーカー',ink:'ミリペン',simple:'シンプルペン',crayon:'クレヨン',water:'水彩','water-pen':'水筆',blur:'ぼかし（擦筆）',smudge:'指先',eraser:'消しゴム'};
  const blends={normal:'source-over',multiply:'multiply',overlay:'overlay',glow:'lighter'};
  const limits={pixels:8_500_000,rasterPixels:24_000_000,edge:4400,history:32*1024*1024};
+ const rubbing=tool=>tool==='blur'||tool==='smudge';
  const wetKind=tool=>tool==='marker'?'marker':tool==='water'||tool==='water-pen'?'water':null;
  const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
  const canvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
@@ -42,11 +43,11 @@ const Sketch = (() => {
   }
   return left>=right?{x:width/2,y:height/2}:{x:(left+right)/2,y:(top+bottom)/2};
  }
- function drawTransform(ctx,image,origin,{x,y,scale,angle,flipX,flipY}){
+ function drawTransform(ctx,image,origin,{x,y,scale,scaleY=scale,angle,flipX,flipY}){
   ctx.save();
   ctx.translate(origin.x+x,origin.y+y);
   ctx.rotate(angle*Math.PI/180);
-  ctx.scale(scale*(flipX?-1:1),scale*(flipY?-1:1));
+  ctx.scale(scale*(flipX?-1:1),scaleY*(flipY?-1:1));
   ctx.imageSmoothingQuality='high';
   ctx.drawImage(image,-origin.x,-origin.y);
   ctx.restore();
@@ -95,7 +96,7 @@ const Sketch = (() => {
    if(!validSize(w,h))throw Error('この試作版のキャンバス容量を超えています。');
    this.width=w;this.height=h;this.layers=layers.length?layers:[this.layer('レイヤー 1')];this.composition=null;this.colorPreview=null;this.active=this.layers.length-1;
    for(const c of [this.art,this.paperCanvas]){c.width=w;c.height=h;}
-   this.overlay=canvas(w,h);this.undo=[];this.redo=[];this.stroke=null;this.wetField=null;this.wetJournal=null;
+   this.selection=null;this.overlay=canvas(w,h);this.undo=[];this.redo=[];this.stroke=null;this.wetField=null;this.wetJournal=null;
    this.paper.paint(this.paperCanvas);this.paint();
   }
   layer(name,image=null){
@@ -113,12 +114,43 @@ const Sketch = (() => {
    return layerCanvas(this.width,this.height);
   }
   changeLayers(change,bytes=0){
-   const before={layers:this.layers,active:this.active};
+   const before={layers:this.layers,active:this.active,selection:this.selection};
    this.layers=[...this.layers];
    change();
    this.composition=null;
-   const after={layers:this.layers,active:this.active};
+   const after={layers:this.layers,active:this.active,selection:this.selection};
    this.pushHistory({before,after,bytes});
+  }
+  select(mask){
+   if(mask===this.selection)return;
+   this.changeLayers(()=>{this.selection=mask;},mask?this.width*this.height*4:0);
+  }
+  editSelected(action,color){
+   const index=this.active,layer=this.layers[index],source=layer.image,mask=this.selection;
+   if(!mask||layer.parts)return;
+   if(action==='clear'&&!source)return;
+   if(action==='clear'&&layer.alphaLock)throw Error('透明度ロック中は消去できません。');
+   if(!source&&!this.canAllocateRaster())throw Error('レイヤー画像の容量上限に達しました。');
+   const image=action==='clear'?Selection.maskImage(source,mask,true):layerCanvas(this.width,this.height);
+   if(action==='fill'){
+    const fill=canvas(this.width,this.height),ctx=fill.getContext('2d');
+    ctx.fillStyle=color;ctx.fillRect(0,0,this.width,this.height);ctx.globalCompositeOperation='destination-in';ctx.drawImage(mask,0,0);
+    const target=image.getContext('2d');
+    if(source)target.drawImage(source,0,0);
+    if(layer.alphaLock)target.globalCompositeOperation='source-atop';
+    target.drawImage(fill,0,0);target.globalCompositeOperation='source-over';
+   }
+   this.patchLayer(index,{image,freshRaster:false},this.rasterBytes(image));
+  }
+  pasteSelection(image,cut=false){
+   if(!this.canAllocateRaster())throw Error('レイヤー画像の容量上限に達しました。');
+   const original=this.layers[this.active];
+   if(cut&&(original.parts||original.alphaLock))throw Error('透明度ロックまたは外観保持を解除してください。');
+   this.changeLayers(()=>{
+    if(cut)this.layers[this.active]={...original,image:Selection.maskImage(original.image,this.selection,true),freshRaster:false};
+    this.layers.splice(this.active+1,0,this.layer(original.name+' の選択範囲',image));
+    this.active++;
+   },this.rasterBytes(image)*(cut?2:1));
   }
   addLayer(name,image=null){
    const layer=this.layer(name,image);
@@ -171,6 +203,36 @@ const Sketch = (() => {
    const image=layerCanvas(this.width,this.height);
    drawTransform(image.getContext('2d'),source,origin,values);
    this.patchLayer(index,{image,freshRaster:false},this.rasterBytes(image));
+  }
+  transformSelection(origin,values,frameOnly){
+   const mask=this.selection,index=this.active,layer=this.layers[index];
+   if(!mask)return;
+   if(!frameOnly&&(layer.parts||layer.alphaLock))throw Error('透明度ロックまたは外観保持を解除してください。');
+   const transformed=canvas(this.width,this.height);
+   drawTransform(transformed.getContext('2d'),mask,origin,values);
+   let image;
+   if(!frameOnly&&layer.image){
+    image=Selection.maskImage(layer.image,mask,true);
+    const selected=Selection.maskImage(layer.image,mask);
+    drawTransform(image.getContext('2d'),selected,origin,values);
+    selected.width=0;
+   }
+   this.changeLayers(()=>{
+    this.selection=transformed;
+    if(image)this.layers[index]={...layer,image,freshRaster:false};
+   },(image?2:1)*this.width*this.height*4);
+  }
+  transformCanvas(origin,values){
+   const replacements=new Map();
+   for(const source of this.layers.flatMap(layer=>this.layerRasters(layer))){
+    const image=layerCanvas(this.width,this.height);
+    drawTransform(image.getContext('2d'),source,origin,values);
+    replacements.set(source,image);
+   }
+   const replace=part=>replacements.has(part.image)?{...part,image:replacements.get(part.image),freshRaster:false}:part;
+   this.changeLayers(()=>{
+    this.layers=this.layers.map(layer=>layer.parts?{...layer,parts:layer.parts.map(replace)}:replace(layer));
+   },replacements.size*this.width*this.height*4);
   }
   mergeLayer(index){
    if(index<1)return;
@@ -264,7 +326,7 @@ const Sketch = (() => {
   }
   previewImage(layer){return this.colorPreview?.get(layer.image)??layer.image;}
   liveStroke(layer){
-   return this.stroke&&layer===this.layers[this.active]&&this.stroke.tool!=='eraser'&&!this.stroke.kind;
+   return this.stroke&&layer===this.layers[this.active]&&!this.stroke.direct&&!this.stroke.kind;
   }
   paintTile(tile,layer,x,y,w,h){
    const ctx=tile.getContext('2d');
@@ -291,14 +353,23 @@ const Sketch = (() => {
       this.clipTile??=canvas(size,size);
       this.paintTile(this.clipTile,base,u,v,w,h);
       ctx.drawImage(this.clipTile,0,0,w,h,0,0,w,h);
-     }else ctx.drawImage(base.image,u,v,w,h,0,0,w,h);
+     }else ctx.drawImage(this.previewImage(base),u,v,w,h,0,0,w,h);
     }
     target.drawImage(tile,0,0,w,h,u,v,w,h);
    }
   }
   compositeStroke(ctx,x,y,w,h){
-   if(this.stroke.tool==='pencil')GraphiteTransfer.transfer(ctx,this.overlay,this.paper,this.stroke,x,y,w,h);
-   else ctx.drawImage(this.overlay,x,y,w,h,x,y,w,h);
+   const apply=target=>{
+    if(this.stroke.tool==='pencil')GraphiteTransfer.transfer(target,this.overlay,this.paper,this.stroke,x,y,w,h);
+    else target.drawImage(this.overlay,x,y,w,h,x,y,w,h);
+   };
+   if(!this.selection){apply(ctx);return;}
+   this.selectionPatch??=canvas(1,1);
+   const patch=this.selectionPatch;patch.width=w;patch.height=h;
+   const masked=patch.getContext('2d');masked.translate(-x,-y);apply(masked);
+   masked.globalCompositeOperation='destination-in';
+   masked.drawImage(this.selection,x,y,w,h,x,y,w,h);
+   ctx.drawImage(patch,x,y);
   }
   bounds(x,y,r){return {x:clamp(Math.floor(x-r),0,this.width),y:clamp(Math.floor(y-r),0,this.height),r:clamp(Math.ceil(x+r),0,this.width),b:clamp(Math.ceil(y+r),0,this.height)};}
   collect(rect, capture){
@@ -412,7 +483,7 @@ const Sketch = (() => {
      this.wetField.mixStrength=mixing;
     }
     if(marker)this.wetField.seedMarker(s,{...p,load,angle:s.angle});
-    else this.wetField.seed(s,p);
+    else this.wetField.seed(s,s.tool==='water-pen'&&d>0?{...p,dx:dx/d,dy:dy/d}:p);
     v+=step;
    }
    s.carry=v-d;
@@ -422,7 +493,7 @@ const Sketch = (() => {
   }
   begin(settings,point){
    const layer=this.layers[this.active],wasEmpty=!layer.image;
-   if(this.stroke||layer.parts||settings.tool==='eraser'&&(wasEmpty||layer.alphaLock)||wasEmpty&&layer.alphaLock)return;
+   if(this.stroke||layer.parts||(settings.tool==='eraser'&&(wasEmpty||layer.alphaLock))||(rubbing(settings.tool)&&wasEmpty)||wasEmpty&&layer.alphaLock)return;
    if(wasEmpty){
     layer.image=this.newRaster();layer.freshRaster=true;this.composition=null;
    }
@@ -430,8 +501,9 @@ const Sketch = (() => {
    const kind=wetKind(settings.tool);
    if(this.wetField && (!kind || this.wetField.marker!==(kind==='marker')))this.dry();
    else if(this.wetField)this.closeWetJournal();
-   this.stroke={...settings,kind,wasEmpty,tiles:new Map(),dirty:null,last:null,carry:0,index:0,
+   this.stroke={...settings,kind,direct:settings.tool==='eraser'||rubbing(settings.tool),wasEmpty,tiles:new Map(),dirty:null,last:null,carry:0,index:0,
     ...(kind?{pass:Symbol()}:{}),
+    ...(['ink','simple','pencil','crayon'].includes(settings.tool)&&(settings.taperIn||settings.taperOut)?{taperParts:[],taperDistance:0}:{}),
     ...(kind==='marker'?{hold:0,angle:settings.nib==='chisel'?-.49:0}:{})};
    this.append(point);
   }
@@ -462,15 +534,76 @@ const Sketch = (() => {
     ?this.appendInside(s,this.atPaperEdge(point,previous),render):undefined;
    return united(entry,this.appendInside(s,point,render));
   }
-  appendInside(s,point,render){
+  taperSegment(s,a,b,begin,end,oldSize){
+   const distance=Math.hypot(b.x-a.x,b.y-a.y);
+   const steps=Math.max(1,Math.ceil(distance/Math.max(2,Math.min(8,oldSize*.3))));
+   let area;
+   for(let i=1;i<=steps;i++){
+    const t=i/steps,at=begin+distance*t;
+    const entering=s.taperIn?clamp(at/s.taperIn,0,1):1;
+    const leaving=s.taperOut&&end!=null?clamp((end-at)/s.taperOut,0,1):1;
+    s.size=oldSize*Math.max(.12,Math.sqrt(Math.min(entering,leaving)));
+    const point={x:mix(a.x,b.x,t),y:mix(a.y,b.y,t),p:mix(a.p,b.p,t),
+     tx:mix(a.tx||0,b.tx||0,t),ty:mix(a.ty||0,b.ty||0,t)};
+    area=united(area,this.appendInside(s,point,false,true));
+   }
+   return area;
+  }
+  taperAppend(s,point,render){
+   const oldSize=s.size;
+   let area;
+   if(!s.last){
+    s.taperParts.push([point]);s.taperDistance=0;
+    s.size=oldSize*(s.taperIn?.12:1);
+    area=this.appendInside(s,point,false,true);
+   }else{
+    const a=s.taperParts.at(-1).at(-1),distance=Math.hypot(point.x-a.x,point.y-a.y);
+    if(!distance)return;
+    s.taperParts.at(-1).push(point);
+    area=this.taperSegment(s,a,point,s.taperDistance,null,oldSize);
+    s.taperDistance+=distance;
+   }
+   s.size=oldSize;
+   if(render)this.paint(area);
+   return area;
+  }
+  taperFinish(s){
+   if(!s.taperOut||!s.dirty||!s.taperParts.some(part=>part.length>1))return;
+   const ctx=this.overlay.getContext('2d'),{x,y,r,b}=s.dirty,oldSize=s.size;
+   ctx.clearRect(x,y,r-x,b-y);s.graphitePhase=undefined;s.graphiteSide=undefined;s.index=0;
+   for(const part of s.taperParts){
+    let total=0,begin=0;
+    for(let i=1;i<part.length;i++)total+=Math.hypot(part[i].x-part[i-1].x,part[i].y-part[i-1].y);
+    s.last=null;s.carry=0;s.size=oldSize*(s.taperIn?.12:1);
+    this.appendInside(s,part[0],false,true);
+    for(let i=1;i<part.length;i++){
+     this.taperSegment(s,part[i-1],part[i],begin,total,oldSize);
+     begin+=Math.hypot(part[i].x-part[i-1].x,part[i].y-part[i-1].y);
+    }
+   }
+   s.size=oldSize;
+  }
+  appendInside(s,point,render,tapered=false){
+   if(s.taperParts&&!tapered)return this.taperAppend(s,point,render);
    const a=s.last||point,d=Math.hypot(point.x-a.x,point.y-a.y);
    const width=s.size,tool=s.tool;
    if(s.kind){this.moveWet(s,point,render);return;}
+   if(rubbing(tool)){
+    const layer=this.layers[this.active],ctx=layer.image.getContext('2d');
+    let area;
+    const changed=DryMedia.rub(ctx,this.paper,s,a,point,d,layer.alphaLock,rect=>{
+     this.collect(rect,true);area=united(area,rect);
+    },this.selection);
+    s.last=point;
+    if(changed){s.dirty=united(s.dirty,area);if(render)this.paint(area);}
+    return area;
+   }
    const pad=tool==='pencil'?GraphiteTransfer.padding(s,a,point):tool==='simple'?width/2+2:width*1.65+4;
    const area=united(this.bounds(a.x,a.y,pad),this.bounds(point.x,point.y,pad));
    const ctx=(tool==='eraser'?this.layers[this.active].image:this.overlay).getContext('2d');
    ctx.globalAlpha=1;ctx.fillStyle=s.color;ctx.strokeStyle=s.color;
    this.collect(area,tool==='eraser');
+   const before=tool==='eraser'&&this.selection?ctx.getImageData(area.x,area.y,area.r-area.x,area.b-area.y):null;
    if(tool==='pencil'){
     GraphiteTransfer.extend(ctx,s,a,point,d);
    }else if(tool==='eraser'||tool==='ink'||tool==='simple'){
@@ -481,9 +614,10 @@ const Sketch = (() => {
     if(d){ctx.moveTo(a.x,a.y);ctx.lineTo(point.x,point.y);ctx.stroke();}
     else{ctx.arc(point.x,point.y,line/2,0,Math.PI*2);ctx.fill();}
    }else if(tool==='crayon'){
-    DryMedia.wax(ctx,this.paper,this.layers[this.active].image,s,a,point,d);
+    DryMedia.wax(ctx,this.paper,s,a,point,d);
    }
    ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
+   if(before)Selection.preserveOutside(ctx,before,area.x,area.y,this.selection);
    s.last=point;s.dirty=united(s.dirty,area);
    if(render)this.paint(area);
    return area;
@@ -499,10 +633,11 @@ const Sketch = (() => {
     return result;
    }
    const layer=this.layers[this.active],ctx=layer.image.getContext('2d');
+   if(commit&&s.taperParts)this.taperFinish(s);
    const tiles=[...s.tiles.values()];
    const bytes=tiles.reduce((n,t)=>n+t.w*t.h*8,0);
    this.historySkipped=commit&&bytes>limits.history;
-   if(commit&&s.dirty&&s.tool!=='eraser'){
+   if(commit&&s.dirty&&!s.direct){
     ctx.globalAlpha=s.opacity;
     ctx.globalCompositeOperation=layer.alphaLock?'source-atop':'source-over';
     for(const t of tiles){
@@ -515,8 +650,8 @@ const Sketch = (() => {
    this.stroke=null;
    const overlay=this.overlay.getContext('2d');
    for(const {x,y,w,h,before} of tiles){
-    if(s.tool!=='eraser')overlay.clearRect(x,y,w,h);
-    if(s.tool==='eraser'&&!commit)ctx.putImageData(before,x,y);
+    if(!s.direct)overlay.clearRect(x,y,w,h);
+    if(s.direct&&!commit)ctx.putImageData(before,x,y);
     this.paint({x,y,r:x+w,b:y+h});
    }
    if(!commit&&s.wasEmpty)this.emptyRaster(layer);
@@ -539,7 +674,7 @@ const Sketch = (() => {
    if(!entry)return false;
    if(entry.before){
     const state=reverse?entry.before:entry.after;
-    this.layers=[...state.layers];this.active=state.active;this.composition=null;to.push(entry);this.paint();return true;
+    this.layers=[...state.layers];this.active=state.active;this.selection=state.selection??null;this.composition=null;to.push(entry);this.paint();return true;
    }
    const layer=entry.layer;
    if(entry.firstImage&&!reverse){layer.image=entry.firstImage;this.composition=null;}

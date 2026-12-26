@@ -7,7 +7,7 @@ const GraphiteTransfer=(()=>{
  const paperMasks=new WeakMap();
  const patchSize=128;
  let patch;
- const grades={HB:{width:.84,dose:.72},'2B':{width:1,dose:.94},'4B':{width:1.10,dose:1.28}};
+ const grades={HB:{width:.84,dose:.72},'2B':{width:1,dose:.94},'4B':{width:1.10,dose:1.28},'6B':{width:1.14,dose:1.56}};
 function grain(x,y,seed) {
  let h = Math.imul(x ^ (seed * 257), 0x45d9f3b) ^ Math.imul(y + seed, 0x119de1f3);
  h = Math.imul(h ^ h >>> 16,0x45d9f3b);
@@ -78,7 +78,8 @@ function bucket(radius){
 }
 function laidAmount(s,tx,ty){
  const tilt=clamp(Math.hypot(tx,ty)/78,0,1);
- return Math.max(tilt,s.pencilTip==='side'?.88:0);
+ const broad=s.hardness==='6B'?clamp((s.size-45)/100,0,.60):0;
+ return Math.max(tilt,s.pencilTip==='side'?.88:broad);
 }
 function contactSize(s,p,lay){
  const grade=grades[s.hardness]||grades['2B'];
@@ -96,7 +97,7 @@ function paint(ctx,s,x,y,f,tx,ty,direction,first,index){
  const ink=flakeTip(hx,hy,variant,s.color,side);
  const sx=rx/hx,sy=ry/hy;
  const relief=field(x,y,6.1,71);
- const contact=(.19+.81*f**.81)*(.87+.13*relief);
+ const contact=(s.hardness==='6B'?(.31+.69*f**.7):(.19+.81*f**.81))*(.87+.13*relief);
  ctx.save();
  ctx.translate(x,y);
  if(angle)ctx.rotate(angle);
@@ -106,10 +107,10 @@ function paint(ctx,s,x,y,f,tx,ty,direction,first,index){
 }
 function extend(ctx,s,a,b,d){
  s.graphitePhase??=Math.round(a.x*23+a.y*47);
- s.graphiteSide??=s.pencilTip==='side'||Math.hypot(a.tx||0,a.ty||0)>24;
+ s.graphiteSide??=s.pencilTip==='side'||Math.hypot(a.tx||0,a.ty||0)>24||(s.hardness==='6B'&&laidAmount(s,0,0)>.48);
  const dx=b.x-a.x,dy=b.y-a.y;
  const angle=d?Math.atan2(dy,dx):0;
- const tilted=s.pencilTip==='side'||Math.hypot(a.tx||0,a.ty||0,b.tx||0,b.ty||0)>8;
+ const tilted=(s.hardness==='6B'&&s.graphiteSide)||s.pencilTip==='side'||Math.hypot(a.tx||0,a.ty||0,b.tx||0,b.ty||0)>8;
  const spacing=tilted?Math.min(4.5,Math.max(.55,s.size*.072)):Math.min(2.45,Math.max(.54,s.size*.045));
  let distance=s.last?s.carry:0;
  while(distance<=d){

@@ -1,7 +1,7 @@
 'use strict';
 const scope=new URL(self.registration.scope);
-const key='kami-sketch:'+scope.pathname+':30';
-const urls=['./','./index.html','./runtime-v30/style.css','./runtime-v30/water.js','./runtime-v30/graphite.js','./runtime-v30/dry-media.js','./runtime-v30/engine.js','./runtime-v30/color-picker.js','./runtime-v30/layer-color.js','./runtime-v30/app.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'].map(path=>new URL(path,scope).href);
+const key='kami-sketch:'+scope.pathname+':31';
+const urls=['./','./index.html','./runtime-v31/style.css','./runtime-v31/water.js','./runtime-v31/graphite.js','./runtime-v31/dry-media.js','./runtime-v31/gradient.js','./runtime-v31/selection.js','./runtime-v31/engine.js','./runtime-v31/color-picker.js','./runtime-v31/layer-color.js','./runtime-v31/app.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'].map(path=>new URL(path,scope).href);
 self.addEventListener('install',event=>{
  event.waitUntil(caches.open(key).then(cache=>cache.addAll(urls)).then(()=>self.skipWaiting()));
 });

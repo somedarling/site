@@ -81,3 +81,22 @@ dialog{width:min(92vw,455px);padding:18px;border:1px solid var(--line);border-ra
 .layer-parts th,.layer-parts td{padding:.4rem .32rem;text-align:left;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .layer-parts tbody th{font-weight:500;max-width:13rem}
 .layer-parts :is(th,td):last-child{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+
+#selection-outline{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.selection-tools{padding:.5rem .75rem;background:var(--paper,#fffdf7);font-size:.88rem}
+.selection-tools>label{display:inline-flex;align-items:center;gap:.35rem;margin:.15rem .5rem .15rem 0}
+.selection-tools details{margin-top:.25rem}
+.selection-tools .panels{display:flex;flex-wrap:wrap;gap:.35rem;margin:.35rem 0}
+#filter-controls,#filter-controls>div,#filter-gradient-row,#gradient-points{display:grid;gap:.45rem}
+
+.workspace:has(> .selection-tools:not([hidden])){grid-template-rows:auto auto minmax(0,1fr) auto}
+.selection-tools{max-height:36dvh;overflow:auto}
+.generated-swatches{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.25rem;margin:.8rem 0}
+.generated-swatches button{width:100%;min-width:0;padding:.28rem .1rem;font-size:.75rem}
+.generated-swatches .swatch{height:46px}
+.generated-swatches label{display:flex;justify-content:center;gap:.05rem;font-size:.72rem}
+#gradient-preview{height:2.25rem;border:1px solid var(--line);border-radius:.5rem;margin:.45rem 0}
+.gradient-actions{position:absolute;top:10px;right:10px;z-index:2;background:#fffaf2;padding:.35rem;border-radius:.55rem}
+.pick-preview{position:absolute;pointer-events:none;z-index:4;padding:.3rem;background:#fffaf2;color:#292015;border:1px solid #756356;border-radius:.5rem;text-align:center;font-size:.78rem}
+.pick-preview canvas{display:block;width:81px;height:81px;image-rendering:pixelated;background:repeating-conic-gradient(#fff 0% 25%,#ddd 0% 50%) 50% / 12px 12px}
+.pick-preview::after{content:"";position:absolute;left:50%;top:45px;transform:translate(-50%,-50%);width:9px;height:9px;outline:1px solid white;box-shadow:0 0 0 2px #332b25}

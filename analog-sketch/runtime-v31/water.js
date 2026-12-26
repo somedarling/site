@@ -141,6 +141,8 @@ const WetField=(()=>{
   }
   seed(s,p){
    const wet=(s.wet??56)/100,waterOnly=s.tool==='water-pen',r=Math.max(this.stride*.9,s.size*(.29+.23*wet)*(.65+.35*p.p));
+   if(waterOnly&&!wet)return;
+   const dragX=Math.sign(Math.round((p.dx??0)*1.5)),dragY=Math.sign(Math.round((p.dy??0)*1.5));
    const px=p.x/this.stride,py=p.y/this.stride;
    const sediment=s.sediment??=(waterOnly?.13:granulation(s.color,s.waterPaint));
    const [red,green,blue]=s.waterRGB||=(s.color.slice(1).match(/../g).map(x=>pigmentDensity(parseInt(x,16))));
@@ -176,8 +178,20 @@ const WetField=(()=>{
      if(sample[i+3]>0&&lifted>0){
       const mass=-Math.log(1-Math.min(.96,sample[i+3]/255))*.78*lifted;
       d[o+L]+=lifted;
-      d[o+M]+=mass;d[o+R]+=mass*pigmentDensity(sample[i]);d[o+G]+=mass*pigmentDensity(sample[i+1]);d[o+B]+=mass*pigmentDensity(sample[i+2]);
-      d[o+MG]+=mass*sediment;
+      const target=(dragX||dragY)?this.tile(x+dragX,y+dragY,true):null;
+      const carried=target?mass*wet*.34:0;
+      const color=[pigmentDensity(sample[i]),pigmentDensity(sample[i+1]),pigmentDensity(sample[i+2])];
+      const deposit=(data,index,amount)=>{
+       data[index+M]+=amount;data[index+MG]+=amount*sediment;
+       for(let k=0;k<3;k++)data[index+R+k]+=amount*color[k];
+      };
+      deposit(d,o,mass-carried);
+      if(carried){
+       const q=this.offset(x+dragX,y+dragY);
+       deposit(target.data,q,carried);
+       target.data[q+W]=Math.max(target.data[q+W],wet*.22);
+       this.active.add(target);this.painted.add(target);this.immediate.add(target);
+      }
      }
      // New water dislodges more pigment from a wash that has started to set.
      // The moisture front moves that pigment outwards over the next pulses.
@@ -341,6 +355,7 @@ const WetField=(()=>{
     this.ctx.putImageData(t.base,x,y);
     if(lift)this.renderPass(t,true);
     if(pigment)this.renderPass(t,false);
+    Selection.preserveOutside(this.ctx,t.base,x,y,this.board.selection);
     if(this.layer.alphaLock){
      const result=this.ctx.getImageData(x,y,w,h);
      for(let i=3;i<result.data.length;i+=4){
